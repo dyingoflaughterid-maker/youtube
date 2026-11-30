@@ -1,39 +1,38 @@
 ---
-description: Run the unattended weekly Comedy-Horror Roblox YouTube Shorts batch (1 connected 8-part story, rendered with OpenMontage, uploaded to a GitHub Release, scheduled 1/day via manifest.json + Make.com).
+description: Run the unattended weekly 56-video Comedy-Horror Roblox YouTube Shorts batch (7 stories x 8 parts = 56 vertical Shorts rendered via OpenMontage, uploaded to a GitHub Release batch-XXX, appended to queue.json for the daily 8-video Make.com scheduler).
 ---
 
-# `/sunday-batch` — Weekly 8-Part Comedy-Horror Roblox Shorts Pipeline
+# `/sunday-batch` — Weekly 56-Video Comedy-Horror Roblox Shorts Pipeline
 
-Execute all steps below **unattended** (no mid-run approval pauses unless a required credential/tool is broken).
+Execute all steps below **unattended** in `/home/antigravity/dyingoflaughterid-maker/youtube`.
 
-## Step 1: Read State & Compute Batch Identity
+## Step 1: Read `state.json` & Compute Batch Identity
 1. Read `state.json` at the repository root:
-   - `next_story_number = last_story_number + 1`
-   - `story_id = story_{next_story_number:03d}` (e.g. `story_001`)
-   - `release_tag = story-{next_story_number:03d}` (e.g. `story-001`)
-   - First publish date = `last_scheduled_date + 1 day`
-   - Last publish date = `last_scheduled_date + 8 days`
-   - Publish time = `publish_time_utc` (`13:30:00Z` = 7:00 PM IST)
-2. Create output directory `output/<story_id>/`.
+   - `batch_num = (last_story_number // 7) + 1`
+   - `batch_id = batch_{batch_num:03d}` (e.g. `batch_001`)
+   - `release_tag = batch-{batch_num:03d}` (e.g. `batch-001`)
+   - Story range: `last_story_number + 1` through `last_story_number + 7` (7 stories total)
+   - Publish date range: `last_scheduled_date + 1 day` through `last_scheduled_date + 56 days` (1 public Short/day at `publish_time_utc` = `13:30:00Z` / 7:00 PM IST)
+2. Create `output/<batch_id>/`.
 
-## Step 2: Write ONE Connected 8-Part Comedy-Horror Roblox Story
-Design a fresh, original **"In this world..." / Roblox-style Comedy-Horror** overarching story (distinct from all previous stories) split into **8 tightly connected vertical Shorts (9:16, 45–58 seconds each)**:
+## Step 2: Write 7 Complete Comedy-Horror Roblox Stories (56 Connected Shorts)
+Design **7 fresh, original Comedy-Horror Roblox-style stories** (each with a distinct viral "In this world..." floating rule/device, cast, and setting), split into **8 connected vertical Shorts each** (7 × 8 = **56 videos total**):
 
-- **Narrative arc across 8 parts:**
-  - **Part 1:** Viral hook ("In this world..."), introduce the visible Roblox-style floating rule/device above characters' heads, comic misuse by friends, and a sudden eerie cliffhanger.
-  - **Parts 2–7:** Escalate both the comedy (absurd Roblox antics, reactions, banter) and the creeping horror threat (monster/curse rules tightening, close calls, twists). **Every single one of Parts 1–7 MUST end on a sharp cliffhanger** that pulls viewers into the next day's Short.
-  - **Part 8 (Finale):** High-stakes confrontation, clever comedic-horror twist/sacrifice, satisfying payoff, and a memorable one-line moral echoing Part 1's opening hook.
-- **Per-part length:** ~115–135 spoken words per part so final rendered runtime lands strictly between **45 and 58 seconds**.
-- **Continuity:** Keep the same recurring cast, outfits, floating device design, and world locations consistent across all 8 parts.
-- Save the complete 8-part screenplay to `output/<story_id>/story_bible.md` and write `output/<story_id>/story_metadata.json` with:
+- **Format per Short:** 9:16 vertical, **45–58 seconds** (~115–135 spoken words).
+- **Arc per 8-part story:**
+  - **Part 1:** Viral hook ("In this world..."), visible Roblox-style floating rule/device above heads, comedic misuse, sudden eerie twist.
+  - **Parts 2–7:** Escalate both comedy and horror stakes; **every single Part 1–7 MUST end on a sharp cliffhanger**.
+  - **Part 8:** High-stakes confrontation, clever comedic-horror twist/payoff, and a punchy one-line moral echoing Part 1.
+- Save all 7 story scripts to `output/<batch_id>/batch_bible.md` and write `output/<batch_id>/batch_metadata.json` containing all 56 video entries in exact order (`story_number` ascending, `part` 1..8):
   ```json
   {
-    "story_title": "<Series Title>",
-    "parts": [
+    "batch_title": "Weekly Batch #001 (Stories 001-007)",
+    "videos": [
       {
+        "story_number": 1,
         "part": 1,
-        "file": "part_01.mp4",
-        "title": "<Catchy <=75 char Shorts Title> (Part 1/8) #shorts",
+        "file": "story_001_part_01.mp4",
+        "title": "<Catchy <=75 char Title> (Part 1/8) #shorts",
         "description": "<2-3 line hook + series teaser + hashtags>",
         "tags": ["roblox", "robloxshorts", "comedyhorror", "scarystories", "robloxstory", "shorts"]
       }
@@ -41,31 +40,27 @@ Design a fresh, original **"In this world..." / Roblox-style Comedy-Horror** ove
   }
   ```
 
-## Step 3: Render All 8 Vertical Shorts via OpenMontage (Unattended)
+## Step 3: Render All 56 Captioned Vertical Shorts via OpenMontage (Unattended)
 1. Read `OpenMontage/AGENT_GUIDE.md` and `OpenMontage/PROJECT_CONTEXT.md`.
-2. Run OpenMontage preflight (`make preflight` in `OpenMontage/`) to detect available local/cloud TTS, visuals, and composition runtimes (HyperFrames / Remotion / FFmpeg / Three.js).
-3. For each part `01` through `08`:
-   - Follow the selected OpenMontage pipeline manifest (`pipeline_defs/animation.yaml` or `pipeline_defs/animated-explainer.yaml` / `character-animation.yaml`) and its stage director skills in unattended batch mode.
-   - Format: **9:16 vertical** (`1080x1920` or `720x1280`, H.264 + AAC, 24–30 fps), **45–58 seconds** duration.
-   - Burn in bold, centered, word-synced Shorts captions (high-contrast white + yellow keyword highlights).
-   - Mix narration cleanly with comedy-to-horror background score and synchronized SFX.
-   - Verify each rendered file with `ffprobe` (confirm valid video+audio streams, 9:16 aspect ratio, and `45s <= duration <= 58s`).
-   - Save final files to:
-     - `output/<story_id>/part_01.mp4`
-     - ...
-     - `output/<story_id>/part_08.mp4`
+2. Run `make preflight` in `OpenMontage/` to confirm available local/cloud TTS, visuals, and composition runtimes.
+3. Render all 56 vertical Shorts unattended into `output/<batch_id>/`:
+   - Filenames: `story_XXX_part_01.mp4` .. `story_XXX_part_08.mp4` for each of the 7 stories.
+   - Specs: **9:16 vertical** (`1080x1920` or `720x1280`, H.264 + AAC, 24–30 fps), **45–58s** duration, bold word-synced captions (white + yellow keyword highlights), narration + comedy-horror score + SFX.
+   - Verify all 56 `.mp4` files with `ffprobe` (valid video+audio streams, 9:16 aspect ratio, `45s <= duration <= 58s`).
 
-## Step 4: Publish GitHub Release, Write `manifest.json`, Update `state.json`, and Push to `main`
-Run the deterministic publisher script from the repository root:
+## Step 4: Upload GitHub Release, Append to `queue.json`, Update `state.json`, and Push to `main`
+Run from repository root:
 ```bash
-python3 scripts/publish_release_and_manifest.py
+python3 scripts/publish_batch_to_queue.py
 ```
 This script will:
-1. Validate all 8 `.mp4` files and `story_metadata.json`.
-2. Upload all 8 `.mp4` files to a new GitHub Release (`gh release create story-XXX ...`) so `main` stays clean and each video gets a public `download_url`.
-3. Write `manifest.json` at the repo root with all 8 videos scheduled 1 per day starting from `last_scheduled_date + 1 day` at `publish_time_utc` (`13:30:00Z`).
-4. Update `state.json` (`last_story_number + 1`, `last_scheduled_date + 8 days`).
-5. Commit `state.json` + `manifest.json` and push to `main`, automatically triggering `.github/workflows/trigger-make.yml` to send 8 separate POST payloads (3 seconds apart) to `MAKE_WEBHOOK_URL`.
+1. Validate all 56 `.mp4` files and `batch_metadata.json`.
+2. Create GitHub Release `batch-XXX` and upload all 56 `.mp4` assets (`gh release create` + chunked `gh release upload`) so `main` stays lightweight and every video has a public `download_url`.
+3. Append all 56 videos to `queue.json` with `sent: false` and `publish_at` dates spaced **1 day apart** starting from `last_scheduled_date + 1 day` (covering the next 56 days).
+4. Update `state.json` (`last_story_number + 7`, `last_scheduled_date + 56 days`).
+5. Commit `state.json` + `queue.json` and push to `main`.
+
+> `.github/workflows/daily-schedule.yml` runs automatically every day at `06:00 UTC` (plus manual `workflow_dispatch`), selects the next 8 `sent == false` videos from `queue.json`, sends 8 separate flat JSON `POST` requests (3s apart) to `MAKE_WEBHOOK_URL`, marks them `sent: true`, and pushes the updated `queue.json` back to `main`.
 
 ## Step 5: Report Summary
-Output a concise table listing the release URL, all 8 video titles, durations, download URLs, and scheduled publish dates/times (UTC & IST).
+Output the GitHub Release URL, total queued count, updated `state.json`, and a summary of all 7 stories with their scheduled date windows.

@@ -1,0 +1,95 @@
+name: Daily 8-Video Shorts Scheduler
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  dispatch-daily-batch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Dispatch up to 8 pending videos to Make.com
+        id: dispatch
+        env:
+          MAKE_WEBHOOK_URL: ${{ secrets.MAKE_WEBHOOK_URL || secrets.WEBHOOK_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MAKE_WEBHOOK_URL:-}" ]; then
+            echo "::error::Neither MAKE_WEBHOOK_URL nor WEBHOOK_URL secret is set."
+            exit 1
+          fi
+          if [ ! -f queue.json ]; then
+            echo "::error::queue.json not found at repository root."
+            exit 1
+          fi
+
+          # Collect array indexes of the first 8 unsent items
+          mapfile -t INDICES < <(jq -r 'to_entries | map(select(.value.sent == false)) | .[0:8] | .[].key' queue.json)
+          COUNT="${#INDICES[@]}"
+
+          if [ "$COUNT" -eq 0 ]; then
+            echo "No unsent videos remaining in queue.json. Nothing to dispatch."
+            echo "dispatched=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "Found $COUNT unsent video(s) to dispatch today."
+          SENT_COUNT=0
+
+          for n in "${!INDICES[@]}"; do
+            idx="${INDICES[$n]}"
+            PAYLOAD=$(jq -c --argjson i "$idx" '
+              .[$i] | {
+                download_url: .download_url,
+                title: .title,
+                description: .description,
+                tags: .tags,
+                publish_at: .publish_at
+              }
+            ' queue.json)
+
+            TITLE=$(printf '%s' "$PAYLOAD" | jq -r '.title')
+            PUB=$(printf '%s' "$PAYLOAD" | jq -r '.publish_at')
+            echo "[$((n + 1))/$COUNT] Dispatching queue[$idx]: $TITLE (publish_at=$PUB)"
+
+            curl --fail-with-body -sS -X POST \
+              -H "Content-Type: application/json" \
+              -d "$PAYLOAD" \
+              "$MAKE_WEBHOOK_URL" > /dev/null
+
+            # Mark this item sent immediately in queue.json
+            jq --argjson i "$idx" '.[$i].sent = true' queue.json > queue.tmp.json
+            mv queue.tmp.json queue.json
+            SENT_COUNT=$((SENT_COUNT + 1))
+            echo "[$((n + 1))/$COUNT] Delivered and marked sent=true."
+
+            if [ "$n" -lt $((COUNT - 1)) ]; then
+              sleep 3
+            fi
+          done
+
+          echo "dispatched=$SENT_COUNT" >> "$GITHUB_OUTPUT"
+          echo "Dispatched $SENT_COUNT video(s) to Make.com."
+
+      - name: Commit and push updated queue.json
+        if: steps.dispatch.outputs.dispatched != '0'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add queue.json
+          if git diff --cached --quiet; then
+            echo "No queue.json changes to commit."
+            exit 0
+          fi
+          COUNT="${{ steps.dispatch.outputs.dispatched }}"
+          git commit -m "Mark $COUNT scheduled Short(s) as sent in queue.json"
+          git pull --rebase origin main
+          git push origin main
