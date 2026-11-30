@@ -1,0 +1,70 @@
+name: Trigger Make.com Shorts Scheduler
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "manifest.json"
+  workflow_dispatch:
+
+jobs:
+  dispatch-to-make:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate manifest.json and secret
+        env:
+          MAKE_WEBHOOK_URL: ${{ secrets.MAKE_WEBHOOK_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MAKE_WEBHOOK_URL:-}" ]; then
+            echo "::error::MAKE_WEBHOOK_URL secret is not set."
+            exit 1
+          fi
+          if [ ! -f manifest.json ]; then
+            echo "::error::manifest.json not found at repository root."
+            exit 1
+          fi
+          COUNT=$(jq 'if type == "array" then length else (.videos | length) end' manifest.json)
+          echo "Found $COUNT videos in manifest.json."
+          if [ "$COUNT" -ne 8 ]; then
+            echo "::warning::Expected 8 videos in manifest.json, found $COUNT."
+          fi
+
+      - name: Send individual video webhooks to Make.com
+        env:
+          MAKE_WEBHOOK_URL: ${{ secrets.MAKE_WEBHOOK_URL }}
+        run: |
+          set -euo pipefail
+          COUNT=$(jq 'if type == "array" then length else (.videos | length) end' manifest.json)
+          for i in $(seq 0 $((COUNT - 1))); do
+            PAYLOAD=$(jq -c --argjson idx "$i" '
+              (if type == "array" then .[$idx] else .videos[$idx] end)
+              | {
+                  download_url: .download_url,
+                  title: .title,
+                  description: .description,
+                  tags: .tags,
+                  publish_at: .publish_at
+                }
+            ' manifest.json)
+
+            TITLE=$(printf '%s' "$PAYLOAD" | jq -r '.title')
+            PUB=$(printf '%s' "$PAYLOAD" | jq -r '.publish_at')
+            echo "[$((i + 1))/$COUNT] Dispatching: $TITLE (publish_at=$PUB)"
+
+            curl --fail-with-body -sS -X POST \
+              -H "Content-Type: application/json" \
+              -d "$PAYLOAD" \
+              "$MAKE_WEBHOOK_URL" > /dev/null
+
+            echo "[$((i + 1))/$COUNT] Delivered successfully."
+
+            if [ "$i" -lt $((COUNT - 1)) ]; then
+              sleep 3
+            fi
+          done
+          echo "All $COUNT videos dispatched to Make.com."

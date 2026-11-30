@@ -1,0 +1,21 @@
+# Generated video renders (uploaded to GitHub Releases, never committed to main)
+output/
+*.mp4
+*.mov
+*.wav
+*.mp3
+
+# OpenMontage local checkout / runtime artifacts & secrets
+OpenMontage
+OpenMontage/
+OpenMontage/.venv/
+OpenMontage/.env
+OpenMontage/remotion-composer/node_modules/
+OpenMontage/projects/
+OpenMontage/output/
+
+# Python / OS noise
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
