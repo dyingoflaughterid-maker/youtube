@@ -59,10 +59,15 @@ jobs:
             PUB=$(printf '%s' "$PAYLOAD" | jq -r '.publish_at')
             echo "[$((n + 1))/$COUNT] Dispatching queue[$idx]: $TITLE (publish_at=$PUB)"
 
-            curl --fail-with-body -sS -X POST \
+            HTTP_CODE=$(curl -sS -o resp.txt -w '%{http_code}' -X POST \
               -H "Content-Type: application/json" \
               -d "$PAYLOAD" \
-              "$MAKE_WEBHOOK_URL" > /dev/null
+              "$MAKE_WEBHOOK_URL")
+
+            if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+              echo "::error::Make.com returned HTTP $HTTP_CODE: $(cat resp.txt)"
+              exit 22
+            fi
 
             # Mark this item sent immediately in queue.json
             jq --argjson i "$idx" '.[$i].sent = true' queue.json > queue.tmp.json
