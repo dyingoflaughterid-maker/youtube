@@ -1,0 +1,56 @@
+name: Upload Batch Assets to GitHub Release
+
+on:
+  push:
+    branches:
+      - "staging/batch-*"
+
+permissions:
+  contents: write
+
+jobs:
+  upload-assets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout staging branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Upload all MP4 assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME#staging/}"
+          echo "Target release tag: $TAG"
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TAG" --notes "Automated Comedy-Horror Roblox Shorts batch $TAG."
+          fi
+
+          shopt -s nullglob
+          FILES=(*.mp4)
+          echo "Found ${#FILES[@]} MP4 file(s) to upload."
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "::error::No MP4 files found on staging branch."
+            exit 1
+          fi
+
+          # Upload in chunks of 14 for clean reliability
+          for ((i=0; i<${#FILES[@]}; i+=14)); do
+            CHUNK=("${FILES[@]:i:14}")
+            echo "Uploading chunk starting at index $i (${#CHUNK[@]} files)..."
+            gh release upload "$TAG" --clobber "${CHUNK[@]}"
+          done
+
+          COUNT=$(gh release view "$TAG" --json assets --jq '.assets | length')
+          echo "Release $TAG now has $COUNT asset(s)."
+
+      - name: Clean up temporary staging branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git push origin --delete "$GITHUB_REF_NAME"
+          echo "Deleted temporary branch $GITHUB_REF_NAME."

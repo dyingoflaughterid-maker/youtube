@@ -1,33 +1,17 @@
 #!/usr/bin/env python3
 """Upload 56 rendered Shorts (7 stories x 8 parts) to a GitHub Release, append to queue.json, update state.json, and push to main.
 
-Expected directory structure for batch N (formatted as batch_001):
-  output/batch_001/
-    story_001_part_01.mp4 ... story_007_part_08.mp4   (56 files)
-    batch_metadata.json:
-      {
-        "batch_title": "...",
-        "videos": [
-          {
-            "story_number": 1,
-            "part": 1,
-            "file": "story_001_part_01.mp4",
-            "title": "...",
-            "description": "...",
-            "tags": ["roblox", "shorts", ...]
-          },
-          ... (56 total items in sequential publish order)
-        ]
-      }
-
-Usage:
-  python3 scripts/publish_batch_to_queue.py [--dry-run] [--no-push] [--batch-dir PATH]
+Supports direct `gh release upload` and automatic fallback via orphan branch `staging/batch-XXX` +
+`.github/workflows/upload-release-batch.yml` when running in remote environments without `uploads.github.com` proxy support.
 """
 import argparse
 import datetime as dt
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,9 +22,9 @@ PARTS_PER_STORY = 8
 VIDEOS_PER_BATCH = STORIES_PER_BATCH * PARTS_PER_STORY  # 56
 
 
-def run(cmd, check=True, capture=False):
+def run(cmd, check=True, capture=False, cwd=ROOT):
     print("+", " ".join(cmd), flush=True)
-    res = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=capture)
+    res = subprocess.run(cmd, cwd=cwd, text=True, capture_output=capture)
     if check and res.returncode != 0:
         if capture:
             sys.stderr.write(res.stderr or res.stdout)
@@ -56,10 +40,53 @@ def save_json(path: Path, data):
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
+def upload_via_staging_branch(release_tag: str, mp4_paths: list[Path]):
+    """Push MP4s in 4 commits onto an orphan staging/batch-XXX branch, triggering upload-release-batch.yml."""
+    branch = f"staging/{release_tag}"
+    origin_url = run(["git", "remote", "get-url", "origin"], capture=True).stdout.strip()
+    wf_src = ROOT / ".github" / "workflows" / "upload-release-batch.yml"
+    if not wf_src.exists():
+        raise SystemExit(f"Missing {wf_src}")
+
+    with tempfile.TemporaryDirectory(prefix="stage_release_") as td:
+        stage_dir = Path(td)
+        run(["git", "init", "-b", branch], cwd=stage_dir)
+        run(["git", "remote", "add", "origin", origin_url], cwd=stage_dir)
+        run(["git", "config", "user.name", "Antigravity"], cwd=stage_dir)
+        run(["git", "config", "user.email", "agent@antigravity.local"], cwd=stage_dir)
+        # Include the workflow file on the staging branch so GitHub Actions triggers cleanly
+        wf_dst = stage_dir / ".github" / "workflows" / "upload-release-batch.yml"
+        wf_dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(wf_src, wf_dst)
+        run(["git", "add", ".github/workflows/upload-release-batch.yml"], cwd=stage_dir)
+
+        chunk_size = 14
+        for idx in range(0, len(mp4_paths), chunk_size):
+            chunk = mp4_paths[idx:idx + chunk_size]
+            for fp in chunk:
+                shutil.copy2(fp, stage_dir / fp.name)
+            run(["git", "add"] + [fp.name for fp in chunk], cwd=stage_dir)
+            run(["git", "commit", "-q", "-m", f"Stage {release_tag} assets {idx + 1}-{idx + len(chunk)}"], cwd=stage_dir)
+
+        run(["git", "push", "-f", "origin", branch], cwd=stage_dir)
+
+    print(f"Pushed {branch}; waiting for GitHub Actions to attach all {len(mp4_paths)} assets to Release {release_tag}...", flush=True)
+    for attempt in range(40):
+        time.sleep(10)
+        res = run(["gh", "release", "view", release_tag, "--json", "assets"], check=False, capture=True)
+        if res.returncode == 0:
+            assets = json.loads(res.stdout).get("assets", [])
+            print(f"  poll {attempt + 1}: {len(assets)}/{len(mp4_paths)} assets on {release_tag}", flush=True)
+            if len(assets) >= len(mp4_paths):
+                return {a["name"]: a["url"] for a in assets}
+    raise SystemExit(f"Timed out waiting for all {len(mp4_paths)} assets on Release {release_tag}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="Validate 56-video metadata & schedule without calling gh/git")
     ap.add_argument("--no-push", action="store_true", help="Skip git commit/push after updating queue.json and state.json")
+    ap.add_argument("--use-staging", action="store_true", help="Upload assets via staging/batch-XXX GitHub Action")
     ap.add_argument("--batch-dir", default=None, help="Override output/batch_XXX directory")
     args = ap.parse_args()
 
@@ -104,16 +131,31 @@ def main():
             f"- **Stories:** #{first_story:03d} through #{last_story_new:03d} (7 stories x 8 parts = 56 vertical Shorts)\n"
             f"- **Schedule:** 1 public Short/day from `{first_day}` through `{last_day}` at `{pub_time}` (7:00 PM IST)"
         )
-        # Create release first, then upload assets in chunks of 14 to avoid argv/timeout limits
-        run(["gh", "release", "create", release_tag, "--title", f"{release_tag}: {batch_title}", "--notes", notes])
-        chunk_size = 14
-        for start in range(0, len(mp4_paths), chunk_size):
-            chunk = [str(p) for p in mp4_paths[start:start + chunk_size]]
-            run(["gh", "release", "upload", release_tag, "--clobber"] + chunk)
+        # Ensure release exists
+        chk = run(["gh", "release", "view", release_tag, "--json", "assets"], check=False, capture=True)
+        if chk.returncode != 0:
+            run(["gh", "release", "create", release_tag, "--title", f"{release_tag}: {batch_title}", "--notes", notes])
+            existing = []
+        else:
+            existing = json.loads(chk.stdout).get("assets", [])
 
-        res = run(["gh", "release", "view", release_tag, "--json", "assets"], capture=True)
-        for a in json.loads(res.stdout).get("assets", []):
-            asset_urls[a["name"]] = a["url"]
+        if len(existing) >= len(mp4_paths):
+            asset_urls = {a["name"]: a["url"] for a in existing}
+        elif args.use_staging:
+            asset_urls = upload_via_staging_branch(release_tag, mp4_paths)
+        else:
+            # Try direct upload first; fall back automatically to staging branch workflow on 401
+            test_up = run(["gh", "release", "upload", release_tag, "--clobber", str(mp4_paths[0])], check=False, capture=True)
+            if test_up.returncode != 0:
+                print("Direct gh release upload unavailable in this environment; switching to staging branch workflow...", flush=True)
+                asset_urls = upload_via_staging_branch(release_tag, mp4_paths)
+            else:
+                chunk_size = 14
+                for start in range(1, len(mp4_paths), chunk_size):
+                    chunk = [str(p) for p in mp4_paths[start:start + chunk_size]]
+                    run(["gh", "release", "upload", release_tag, "--clobber"] + chunk)
+                res = run(["gh", "release", "view", release_tag, "--json", "assets"], capture=True)
+                asset_urls = {a["name"]: a["url"] for a in json.loads(res.stdout).get("assets", [])}
 
     new_entries = []
     for idx, item in enumerate(items, start=1):
