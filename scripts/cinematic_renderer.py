@@ -53,6 +53,121 @@ AUDIO_SR = 48000
 ROYALTY_FREE_DIR = (ROOT / "assets" / "audio" / "royalty_free").resolve()
 LICENSE_MANIFEST_PATH = ROYALTY_FREE_DIR / "LICENSE_MANIFEST.json"
 USED_HOOKS_PATH = ROOT / "used_hooks.json"
+CHARACTERS_PATH = ROOT / "characters.json"
+
+HIDDEN_EASTER_EGG_POOL = [
+    "a tiny shadowy monster casually holding a slice of pepperoni pizza in the far background",
+    "a crooked yellow warning sign on the wall reading 'DO NOT FEED NOOBS AFTER 3AM'",
+    "a miniature blocky duck wearing a tiny detective fedora peeking out from behind a trash can",
+    "a flickering vending machine labeled 'CURSED BLOXY COLA - OUT OF ORDER' in the corner",
+    "a background poster showing a haunted toaster rated 'Employee of the Month'",
+    "a rubber chicken taped awkwardly to a security camera on the back wall",
+    "a tiny ghost cat casually reading an upside-down newspaper on a distant shelf",
+    "a neon wall sign reading 'DAYS WITHOUT A CURSE: 0' glowing faintly in the background",
+    "a miniature skeleton wearing bright pink sunglasses sitting in the distant background",
+    "a crooked whiteboard in the background with a stick-figure diagram titled 'HOW TO NOT PANIC'",
+    "a blocky pigeon wearing tiny headphones staring deadpan from a high ledge",
+    "a half-eaten towering triple-decker sandwich resting mysteriously on a spooky altar",
+]
+
+_CHARACTERS_CACHE = None
+
+
+def load_recurring_characters() -> dict:
+    """Load recurring cast definitions from repo-root characters.json."""
+    global _CHARACTERS_CACHE
+    if _CHARACTERS_CACHE is not None:
+        return _CHARACTERS_CACHE
+    if not CHARACTERS_PATH.exists():
+        _CHARACTERS_CACHE = {"characters": {}}
+        return _CHARACTERS_CACHE
+    _CHARACTERS_CACHE = json.loads(CHARACTERS_PATH.read_text(encoding="utf-8"))
+    return _CHARACTERS_CACHE
+
+
+def _build_character_alias_map() -> dict[str, dict]:
+    reg = load_recurring_characters().get("characters", {})
+    amap = {}
+    for cid, cdata in reg.items():
+        amap[cid.lower()] = cdata
+        if cdata.get("name"):
+            amap[cdata["name"].lower()] = cdata
+        for alias in cdata.get("aliases", []):
+            amap[str(alias).lower()] = cdata
+    return amap
+
+
+def resolve_cast_from_registry(part_spec: dict) -> tuple[dict, dict, list[str]]:
+    """Merge characters.json canonical visual seeds & colors into part_spec and return matched recurring IDs."""
+    alias_map = _build_character_alias_map()
+    char_seeds = dict(part_spec.get("character_seeds", {}))
+    cast_colors = dict(part_spec.get("cast_colors", {}))
+    matched_ids = set()
+
+    referenced_names = list(part_spec.get("recurring_cast", []))
+    for sc in part_spec.get("scenes", []):
+        for cname in sc.get("characters", []):
+            referenced_names.append(cname)
+    for cname in list(char_seeds.keys()):
+        referenced_names.append(cname)
+
+    for raw_name in referenced_names:
+        key = str(raw_name).strip()
+        cdata = alias_map.get(key.lower())
+        if not cdata:
+            continue
+        matched_ids.add(cdata["id"])
+        # Always inject canonical visual_seed from characters.json so cast stays recognizable across episodes
+        char_seeds[key] = cdata["visual_seed"]
+        char_seeds[cdata["name"]] = cdata["visual_seed"]
+        if key not in cast_colors and cdata.get("cast_colors"):
+            cast_colors[key] = {k: tuple(v) for k, v in cdata["cast_colors"].items()}
+        if cdata["name"] not in cast_colors and cdata.get("cast_colors"):
+            cast_colors[cdata["name"]] = {k: tuple(v) for k, v in cdata["cast_colors"].items()}
+
+    return char_seeds, cast_colors, sorted(matched_ids)
+
+
+def _easter_egg_mentioned_in_vo(easter_egg: str, spoken_text: str) -> bool:
+    """Return True if the hidden background easter egg is accidentally spoken aloud in the voiceover."""
+    if not easter_egg or not spoken_text:
+        return False
+    low_vo = re.sub(r"[^a-z0-9\s]", " ", spoken_text.lower())
+    low_egg = re.sub(r"[^a-z0-9\s]", " ", easter_egg.lower()).strip()
+    if low_egg and low_egg in low_vo:
+        return True
+    # Check quoted text inside the easter egg (e.g. a wall sign slogan)
+    for quoted in re.findall(r"['\"]([^'\"]{4,})['\"]", easter_egg):
+        q_norm = re.sub(r"[^a-z0-9\s]", " ", quoted.lower()).strip()
+        if q_norm and q_norm in low_vo:
+            return True
+    return False
+
+
+def ensure_hidden_easter_egg(part_spec: dict, clean_lines: list[str]) -> tuple[list[dict], str]:
+    """Guarantee at least 1 scene carries a hidden absurd background_easter_egg NOT mentioned in VO."""
+    scenes = [dict(sc) for sc in part_spec.get("scenes", [])]
+    spoken_blob = " ".join(clean_lines)
+    for sc in scenes:
+        egg = str(sc.get("background_easter_egg", "")).strip()
+        if egg:
+            return scenes, egg
+
+    # Auto-inject a deterministic, non-VO-colliding hidden easter egg into a middle scene
+    seed_hash = abs(hash(part_spec.get("title", "") + spoken_blob[:60]))
+    chosen = None
+    for offset in range(len(HIDDEN_EASTER_EGG_POOL)):
+        cand = HIDDEN_EASTER_EGG_POOL[(seed_hash + offset) % len(HIDDEN_EASTER_EGG_POOL)]
+        # Also avoid picking an egg whose core prop noun appears in VO
+        key_nouns = [w for w in re.findall(r"[a-z]{5,}", cand.lower()) if w not in ("background", "tiny", "crooked", "yellow", "warning", "reading", "corner", "shadowy", "distant", "casual", "casually", "holding", "wearing", "peeking", "behind", "blocky", "miniature")]
+        if not _easter_egg_mentioned_in_vo(cand, spoken_blob) and not any(n in spoken_blob.lower() for n in key_nouns[:2]):
+            chosen = cand
+            break
+    if chosen is None:
+        chosen = HIDDEN_EASTER_EGG_POOL[seed_hash % len(HIDDEN_EASTER_EGG_POOL)]
+    target_idx = min(len(scenes) - 1, 1 if len(scenes) >= 2 else 0)
+    scenes[target_idx]["background_easter_egg"] = chosen
+    return scenes, chosen
 
 
 def load_dotenv_into_env():
@@ -134,6 +249,81 @@ def validate_hook_uniqueness(part_spec: dict, check_registry: bool = True) -> tu
     return len(errors) == 0, errors
 
 
+FORBIDDEN_INTRO_OPENERS = (
+    "hey guys", "what's up", "welcome back", "hello everyone", "today we",
+    "in today's video", "once upon a time", "let me tell you",
+)
+FORBIDDEN_GENERIC_CTAS = (
+    "like and subscribe", "subscribe for more", "subscribe for part",
+    "follow for part", "follow for next", "hit the bell", "don't forget to subscribe",
+    "smash that like", "leave a like",
+)
+CORE_STORY_KEYWORDS = (
+    "roblox", "server", "noob", "obby", "pizza", "shift", "haunted", "cursed",
+    "curse", "monster", "midnight", "glitch", "locker", "basement", "hallway",
+    "door", "3 am", "three am", "three a m", "game", "avatar", "admin", "ban",
+    "mall", "subway", "carnival", "school", "camp", "shadow", "grinner", "laugh",
+    "ghost", "detective", "bloop", "mort", "brix",
+)
+
+
+def validate_viral_retention(part_spec: dict) -> tuple[bool, list[str]]:
+    """Enforce 0-3s mid-action hook, recurring cast (characters.json), hidden easter egg, no generic CTAs, and 3-5 hashtags."""
+    errors = []
+    lines = part_spec.get("lines", [])
+    if not lines:
+        return False, ["Missing lines in part_spec"]
+
+    first_clean = ACTING_CUE_RE.sub("", lines[0]).strip().lower()
+    first_words = re.sub(r"[^a-z0-9\s]", " ", first_clean).split()[:9]
+    first_window = " ".join(first_words)
+
+    for bad_intro in FORBIDDEN_INTRO_OPENERS:
+        if first_clean.startswith(bad_intro):
+            errors.append(f"Forbidden slow intro/greeting opener '{bad_intro}': must start mid-action in 0-3s.")
+
+    hook_kw = str(part_spec.get("hook_keyword", "")).strip().lower()
+    if hook_kw:
+        if hook_kw not in first_window:
+            errors.append(f"Declared hook_keyword '{hook_kw}' missing from first 3 seconds (first 9 words: '{first_window}').")
+    elif not any(kw in first_window for kw in CORE_STORY_KEYWORDS):
+        errors.append(f"Opening 0-3s must speak a core story keyword (e.g. Roblox, haunted server, pizza shift); got '{first_window}'.")
+
+    # Recurring character cast check against characters.json
+    if CHARACTERS_PATH.exists():
+        _, _, matched_ids = resolve_cast_from_registry(part_spec)
+        if not matched_ids:
+            errors.append("Short must reference at least 1 recurring character from characters.json (Bloop/Noob, Mort/Ghost, or Inspector Brix/Detective).")
+
+    # Hidden easter egg must NOT be mentioned in voiceover
+    spoken_all = " ".join(ACTING_CUE_RE.sub("", ln) for ln in lines)
+    for idx, sc in enumerate(part_spec.get("scenes", [])):
+        egg = str(sc.get("background_easter_egg", "")).strip()
+        if egg and _easter_egg_mentioned_in_vo(egg, spoken_all):
+            errors.append(f"Scene {idx + 1} background_easter_egg must stay hidden (never spoken aloud in VO): '{egg}'")
+
+    # Forbid generic CTAs across all text surfaces
+    surfaces = [
+        ("lines", " ".join(lines)),
+        ("title", str(part_spec.get("title", ""))),
+        ("description", str(part_spec.get("description", ""))),
+        ("comment_trigger", str(part_spec.get("comment_trigger", ""))),
+    ]
+    for field_name, blob in surfaces:
+        low_blob = blob.lower()
+        for cta in FORBIDDEN_GENERIC_CTAS:
+            if cta in low_blob:
+                errors.append(f"Forbidden generic CTA '{cta}' detected in {field_name}; use a specific viewer question instead.")
+
+    desc = str(part_spec.get("description", "")).strip()
+    if desc:
+        hashtags = re.findall(r"#[A-Za-z0-9_]+", desc)
+        if not (3 <= len(hashtags) <= 5):
+            errors.append(f"Description must contain 3-5 tightly relevant hashtags, found {len(hashtags)}: {hashtags}")
+
+    return len(errors) == 0, errors
+
+
 # ---------- 1. Script & Prompt Processing ----------
 ACTING_CUE_RE = re.compile(r"\[([^\]]+)\]")
 
@@ -156,19 +346,28 @@ def parse_script_lines(raw_lines):
 
 
 def build_scene_prompt(scene_spec: dict, character_seeds: dict) -> str:
-    """Assemble movie-grade 9:16 vertical 3D Roblox prompt with locked character seeds."""
+    """Assemble movie-grade 9:16 vertical 3D Roblox prompt with characters.json seeds + hidden visual easter egg."""
+    alias_map = _build_character_alias_map()
     chars = scene_spec.get("characters", [])
-    seed_desc = "; ".join(
-        f"{c}: {character_seeds[c]}" for c in chars if c in character_seeds
-    )
+    seed_entries = []
+    for c in chars:
+        cdata = alias_map.get(str(c).strip().lower())
+        if cdata:
+            seed_entries.append(f"{cdata['name']} ({cdata['archetype']}): {cdata['visual_seed']}")
+        elif c in character_seeds:
+            seed_entries.append(f"{c}: {character_seeds[c]}")
+    seed_desc = "; ".join(seed_entries)
     expr = scene_spec.get("expression_prompt", "exaggerated expressive animated face")
     action = scene_spec.get("visual_prompt", "dramatic comedy-horror Roblox moment")
     setting = scene_spec.get("setting_prompt", "foggy dusk voxel street with volumetric streetlights")
+    easter_egg = str(scene_spec.get("background_easter_egg", "")).strip()
     parts = [action]
     if seed_desc:
-        parts.append(f"Consistent characters: {seed_desc}.")
+        parts.append(f"Recurring consistent cast (characters.json): {seed_desc}.")
     parts.append(f"Facial acting: {expr}.")
     parts.append(f"Environment: {setting}.")
+    if easter_egg:
+        parts.append(f"Hidden absurd background easter egg (unmentioned visual joke for rewatches): {easter_egg}.")
     parts.append(STYLE_ANCHOR)
     return " ".join(parts)
 
@@ -413,6 +612,23 @@ def render_local_cinematic_plate(scene_spec: dict, cast_colors: dict, out_png: P
         fd.ellipse([fx - 380, fy - 110, fx + 380, fy + 110], fill=(*_lerp_rgb(glow, (180, 195, 235), 0.6), 44))
     fog = fog.filter(ImageFilter.GaussianBlur(radius=38))
 
+    # Subtle hidden visual easter egg prop in background (never mentioned in VO)
+    egg_text = str(scene_spec.get("background_easter_egg", "")).lower()
+    if egg_text:
+        ex0, ey0 = int(SW * 0.78), horizon - 330
+        if "pizza" in egg_text:
+            # Tiny glowing pepperoni pizza slice floating/propped in far background
+            bd.polygon([(ex0, ey0 + 130), (ex0 + 95, ey0 + 10), (ex0 + 150, ey0 + 115)], fill=(248, 198, 68, 235), outline=(42, 22, 12, 255))
+            bd.line([(ex0 + 95, ey0 + 10), (ex0 + 150, ey0 + 115)], fill=(198, 122, 54, 255), width=16)
+            for px, py in ((ex0 + 68, ey0 + 82), (ex0 + 98, ey0 + 58), (ex0 + 108, ey0 + 96)):
+                bd.ellipse([px - 12, py - 12, px + 12, py + 12], fill=(208, 42, 38, 245))
+        else:
+            # Crooked goofy yellow warning sign mounted on distant background wall
+            bd.rounded_rectangle([ex0 - 30, ey0, ex0 + 230, ey0 + 135], radius=16, fill=(246, 206, 46, 228), outline=(22, 18, 14, 255), width=8)
+            egg_font = ImageFont.truetype(FONT_BOLD, 30)
+            bd.text((ex0 + 100, ey0 + 44), "NO NOOBS", font=egg_font, fill=(20, 16, 14, 255), anchor="mm")
+            bd.text((ex0 + 100, ey0 + 92), "PAST 3AM", font=egg_font, fill=(180, 24, 28, 255), anchor="mm")
+
     # Layer 2: Grounded Midground Action (Monster + Characters standing on floor with contact shadows)
     mid = Image.new("RGBA", (SW, SH), (0, 0, 0, 0))
     md = ImageDraw.Draw(mid)
@@ -587,23 +803,38 @@ def tts_kokoro(lines: list[str], out_wav: Path, voice_spec: str = "am_michael:0.
 
 def generate_voiceover(lines: list[str], out_wav: Path, voice_cfg: dict, cues: list[list[str]] = None) -> tuple[str, float]:
     full_text = " ".join(lines)
+    base_speed = float(voice_cfg.get("speed", 1.08))
+    base_speed = max(1.05, min(1.10, base_speed))  # Enforce snappy 1.05x-1.10x narration pace
     provider = "kokoro-82m"
     if tts_elevenlabs(full_text, out_wav, voice_id=voice_cfg.get("elevenlabs_id", "pNInz6obpgDQGcFmaJgB")):
         provider = "elevenlabs"
-    elif tts_openai(full_text, out_wav, voice=voice_cfg.get("openai_voice", "onyx"), speed=1.08):
+    elif tts_openai(full_text, out_wav, voice=voice_cfg.get("openai_voice", "onyx"), speed=base_speed):
         provider = "openai-tts-1-hd"
     else:
-        tts_kokoro(lines, out_wav, voice_spec=voice_cfg.get("kokoro_voice", "am_michael:0.55,am_onyx:0.45"), speed=1.02, cues=cues)
+        tts_kokoro(lines, out_wav, voice_spec=voice_cfg.get("kokoro_voice", "am_michael:0.55,am_onyx:0.45"), speed=base_speed, cues=cues)
+
+    # Zero dead air: strip all leading silence, slow breaths, and gaps >0.18s via FFmpeg silenceremove
+    trimmed = out_wav.with_suffix(".trim.wav")
+    af_parts = [
+        "silenceremove=start_periods=1:start_silence=0.04:start_threshold=-38dB:stop_periods=-1:stop_duration=0.18:stop_threshold=-38dB"
+    ]
+    if provider == "elevenlabs":
+        af_parts.append(f"atempo={base_speed:.4f}")
+    subprocess.run([
+        "ffmpeg", "-loglevel", "error", "-y", "-i", str(out_wav),
+        "-af", ",".join(af_parts), "-ar", str(AUDIO_SR), "-ac", "1", str(trimmed)
+    ], check=True)
+    trimmed.replace(out_wav)
 
     dur = float(subprocess.check_output([
         "ffprobe", "-v", "error", "-show_entries", "format=duration",
         "-of", "default=noprint_wrappers=1:nokey=1", str(out_wav)
     ], text=True).strip())
 
-    # Ensure spoken audio paces naturally inside 42..55s (so final video lands strictly 44..57s)
-    if dur < 41.5 or dur > 55.5:
-        target = 46.0 if dur < 41.5 else 53.0
-        tempo = max(0.78, min(1.28, dur / target))
+    # Keep punchy 30-50s pacing (never pad scripts just to hit 58s!)
+    if dur < 29.0 or dur > 50.5:
+        target = 32.0 if dur < 29.0 else 48.0
+        tempo = max(0.86, min(1.22, dur / target))
         paced = out_wav.with_suffix(".paced.wav")
         subprocess.run([
             "ffmpeg", "-loglevel", "error", "-y", "-i", str(out_wav),
@@ -627,7 +858,6 @@ def extract_whisper_words(wav_path: Path, fallback_text: str, duration: float):
         from faster_whisper import WhisperModel
         if _WHISPER is None:
             _WHISPER = WhisperModel("base.en", device="cpu", compute_type="int8")
-        # Read 48 kHz mono WAV and resample to 16 kHz float32 numpy array (avoids PyAV decode bug)
         with wave.open(str(wav_path), "rb") as wf:
             raw = wf.readframes(wf.getnframes())
             sr = wf.getframerate()
@@ -641,13 +871,12 @@ def extract_whisper_words(wav_path: Path, fallback_text: str, duration: float):
     except Exception as e:
         print(f"  [whisper] proportional fallback ({e})", flush=True)
 
-    # Clean proportional fallback if Whisper unavailable
     toks = fallback_text.split()
     lens = [max(1, len(re.sub(r"[^a-zA-Z0-9]", "", w))) for w in toks]
     tot = sum(lens)
-    t, out = 0.05, []
+    t, out = 0.0, []
     for w, L in zip(toks, lens):
-        d = (duration - 0.15) * L / tot
+        d = duration * L / tot
         out.append((w, t, t + d))
         t += d
     return out
@@ -665,8 +894,13 @@ def _ass_ts(sec: float) -> str:
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
 
 
-def write_word_by_word_ass(words: list[tuple[str, float, float]], ass_path: Path):
-    """Build centered word-by-word active yellow/white ASS subtitles (2-3 word chunks, active word pops yellow)."""
+def write_word_by_word_ass(
+    words: list[tuple[str, float, float]],
+    ass_path: Path,
+    comment_trigger: str = "",
+    total_dur: float = 40.0,
+):
+    """Build centered 2-4 word active yellow/white ASS subtitles + final 3.5s viewer comment-trigger question."""
     header = """[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -676,18 +910,20 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: ActiveCap,DejaVu Sans,76,&H00FFFFFF,&H004DE1FF,&H000A0A10,&H80000000,-1,0,0,0,100,100,1,0,1,7,3,2,60,60,460,1
+Style: ActiveCap,DejaVu Sans,82,&H00FFFFFF,&H004DE1FF,&H000A0A10,&H80000000,-1,0,0,0,100,100,1,0,1,8,3,2,55,55,480,1
+Style: CommentPrompt,DejaVu Sans,54,&H004DE1FF,&H00FFFFFF,&H000A0A10,&HC0000000,-1,0,0,0,100,100,0,0,1,6,2,8,70,70,220,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-    # Group words into punchy 2-3 word visual chunks breaking cleanly on punctuation
+    # Group words into punchy 2-4 word visual chunks (never >4 words) breaking cleanly on punctuation
     chunks = []
     i = 0
     while i < len(words):
-        n = min(3, len(words) - i)
-        if len(words) - i == 4:
-            n = 2
+        rem = len(words) - i
+        n = min(4 if rem >= 4 else rem, 3)
+        if rem == 4 and sum(len(w[0]) for w in words[i:i + 4]) <= 22:
+            n = 4
         ch = words[i:i + n]
         for k, (w, _, _) in enumerate(ch[:-1]):
             if re.search(r"[.,!?]$", w):
@@ -699,19 +935,22 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     events = []
     for ch in chunks:
         for active_idx, (_, w_start, w_end) in enumerate(ch):
-            # Hold until next word starts (prevents micro-flicker between words)
-            seg_end = ch[active_idx + 1][1] if active_idx + 1 < len(ch) else max(w_end + 0.08, w_start + 0.14)
+            seg_end = ch[active_idx + 1][1] if active_idx + 1 < len(ch) else max(w_end + 0.06, w_start + 0.12)
             if seg_end <= w_start + 0.02:
-                seg_end = w_start + 0.10
+                seg_end = w_start + 0.09
             rendered = []
             for j, (tok, _, _) in enumerate(ch):
                 clean_tok = re.sub(r"[{}]", "", tok).upper()
                 if j == active_idx:
-                    # Bright yellow active word (#FFE14D -> ASS &H004DE1FF&) with subtle 112% pop scale!
                     rendered.append(f"{{\\c&H004DE1FF&\\fscx112\\fscy112}}{clean_tok}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}")
                 else:
                     rendered.append(clean_tok)
             events.append(f"Dialogue: 0,{_ass_ts(w_start)},{_ass_ts(seg_end)},ActiveCap,,0,0,0,,{' '.join(rendered)}")
+
+    if comment_trigger:
+        clean_q = re.sub(r"[{}]", "", comment_trigger.strip())
+        q_start = max(0.0, total_dur - 3.5)
+        events.append(f"Dialogue: 1,{_ass_ts(q_start)},{_ass_ts(total_dur)},CommentPrompt,,0,0,0,,{clean_q}")
 
     ass_path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
 
@@ -794,7 +1033,139 @@ def generate_ambient_and_sfx(duration: float, scene_cuts: list[dict], amb_wav: P
     _save_wav48(sfx_wav, sfx)
 
 
-# ---------- 6. Smooth FFmpeg Ken Burns Motion + Transitions + Audio Mix ----------
+# ---------- 6. Smooth FFmpeg Ken Burns Motion + 3s Pattern Interrupts + 0.3s Punchline Beat ----------
+PATTERN_INTERRUPT_STYLES = ("punch_zoom", "camera_shake", "red_flash", "freeze_frame")
+
+
+def compute_scene_interrupts(cdur: float, spec: dict, idx: int) -> list[tuple[float, str]]:
+    """Ensure NO static shot or slow zoom runs >3-4s uninterrupted; schedule beat interrupts every ~3.2s."""
+    beats = []
+    explicit_style = spec.get("pattern_interrupt")
+    mood = spec.get("mood", "horror")
+
+    def _pick_style(sub_idx: int) -> str:
+        if explicit_style in PATTERN_INTERRUPT_STYLES and sub_idx == 0:
+            return explicit_style
+        if mood == "horror":
+            return ("red_flash", "camera_shake", "punch_zoom")[(idx + sub_idx) % 3]
+        if mood in ("comedy", "climax"):
+            return ("freeze_frame", "punch_zoom", "camera_shake")[(idx + sub_idx) % 3]
+        return PATTERN_INTERRUPT_STYLES[(idx + sub_idx) % len(PATTERN_INTERRUPT_STYLES)]
+
+    if cdur > 3.5:
+        t_mark = 3.2
+        sub_i = 0
+        while t_mark < cdur - 0.55:
+            beats.append((round(t_mark, 2), _pick_style(sub_i)))
+            t_mark += 3.2
+            sub_i += 1
+    elif explicit_style in PATTERN_INTERRUPT_STYLES and cdur > 1.4:
+        beats.append((round(cdur * 0.52, 2), explicit_style))
+    return beats
+
+
+def build_scene_vf_chain(spec: dict, cdur: float, frames: int, idx: int) -> tuple[list[str], list[tuple[float, str]]]:
+    """Build 2x-supersampled zoompan + 3-second visual pattern interrupt FFmpeg filter chain."""
+    motion = spec.get("motion", ["zoom_in", "pan_right", "handheld_horror", "zoom_out", "pan_left", "handheld_horror"][idx % 6])
+    interrupts = compute_scene_interrupts(cdur, spec, idx)
+
+    # Dynamic frame index `t_on` supports brief comedic freeze-frame beat (0.45s = 13 frames)
+    t_on = "on"
+    z_boost = ""
+    x_shake = ""
+    y_shake = ""
+    post_filters = []
+
+    for bt, style in interrupts:
+        bf = max(1, min(frames - 4, int(round(bt * TARGET_FPS))))
+        if style == "punch_zoom":
+            z_boost += f"+0.13*gte(on,{bf})"
+        elif style == "camera_shake":
+            bf_end = min(frames - 1, bf + 20)
+            z_boost += f"+0.05*between(on,{bf},{bf_end})"
+            x_shake += f"+26*between(on,{bf},{bf_end})*sin(on*1.9)"
+            y_shake += f"+20*between(on,{bf},{bf_end})*cos(on*2.3)"
+        elif style == "red_flash":
+            t_end = min(cdur - 0.05, bt + 0.22)
+            post_filters.append(f"colorbalance=rs=0.45:gs=-0.28:bs=-0.28:enable='between(t,{bt:.2f},{t_end:.2f})'")
+            post_filters.append(f"eq=contrast=1.28:brightness=0.07:enable='between(t,{bt:.2f},{t_end:.2f})'")
+            post_filters.append(f"rgbashift=rh=12:bh=-12:enable='between(t,{bt:.2f},{t_end:.2f})'")
+        elif style == "freeze_frame":
+            bf_end = min(frames - 1, bf + 13)  # 0.45s punchy comedic freeze-frame (well under freezedetect 3.5s)
+            t_on = f"if(between(on,{bf},{bf_end}),{bf},{t_on})"
+            z_boost += f"+0.12*between(on,{bf},{bf_end})"
+            t_end = min(cdur - 0.05, bt + 0.45)
+            post_filters.append(f"eq=saturation=1.28:contrast=1.18:enable='between(t,{bt:.2f},{t_end:.2f})'")
+
+    if motion == "zoom_in":
+        z_expr = f"1+0.12*({t_on}/{frames}){z_boost}"
+        x_expr = f"iw/2-(iw/zoom/2){x_shake}"
+        y_expr = f"ih/2-(ih/zoom/2){y_shake}"
+    elif motion == "zoom_out":
+        z_expr = f"1.12-0.11*({t_on}/{frames}){z_boost}"
+        x_expr = f"iw/2-(iw/zoom/2){x_shake}"
+        y_expr = f"ih/2-(ih/zoom/2){y_shake}"
+    elif motion == "pan_right":
+        z_expr = f"1.10{z_boost}"
+        x_expr = f"(iw-iw/zoom)*({t_on}/{frames}){x_shake}"
+        y_expr = f"ih/2-(ih/zoom/2){y_shake}"
+    elif motion == "pan_left":
+        z_expr = f"1.10{z_boost}"
+        x_expr = f"(iw-iw/zoom)*(1-{t_on}/{frames}){x_shake}"
+        y_expr = f"ih/2-(ih/zoom/2){y_shake}"
+    else:  # handheld_horror
+        z_expr = f"1.06+0.08*({t_on}/{frames}){z_boost}"
+        x_expr = f"iw/2-(iw/zoom/2)+18*sin({t_on}*0.22){x_shake}"
+        y_expr = f"ih/2-(ih/zoom/2)+14*cos({t_on}*0.29){y_shake}"
+
+    zp = f"zoompan=z='{z_expr}':x='{x_expr}':y='{y_expr}':d={frames}:s={TARGET_W}x{TARGET_H}:fps={TARGET_FPS}"
+
+    vf_parts = [f"scale={TARGET_W*2}:{TARGET_H*2}:flags=lanczos"]
+    if spec.get("camera_angle") == "dutch_tilt":
+        vf_parts.append("rotate=3.2*PI/180:fillcolor=black@1,crop=iw*0.92:ih*0.92")
+    vf_parts += [zp, "format=yuv420p"]
+    # Sudden cinematic RGB-glitch scare at scene opening on horror cuts!
+    if spec.get("transition") == "glitch":
+        vf_parts.append("rgbashift=rh=16:bh=-16:rv=-6:bv=6:enable='lt(t,0.28)'")
+        vf_parts.append("eq=brightness=0.22:contrast=1.35:enable='lt(t,0.16)'")
+    vf_parts.extend(post_filters)
+    return vf_parts, interrupts
+
+
+def compute_punchline_mute_beats(scene_specs: list[dict], total_dur: float, xfade_d: float = 0.30, explicit_beat: float = None) -> list[float]:
+    """Identify timestamps right before major jumpscares & final comedy punchline for a 0.30s music mute beat."""
+    n_scenes = max(1, len(scene_specs))
+    base_d = (total_dur + (n_scenes - 1) * xfade_d) / n_scenes
+    raw_beats = []
+    for i in range(1, n_scenes):
+        sc = scene_specs[i]
+        if sc.get("transition") == "glitch" or sc.get("mood") == "horror" or sc.get("punchline_beat"):
+            raw_beats.append(i * (base_d - xfade_d))
+    # Always place a 0.30s music-drop beat right before the delayed final 2-3s comedy twist/cliffhanger!
+    final_beat = float(explicit_beat) if explicit_beat is not None else max(2.5, total_dur - 2.6)
+    raw_beats.append(final_beat)
+
+    # Sort and deduplicate beats within 1.0s of each other
+    beats = []
+    for ts in sorted(raw_beats):
+        if ts < 0.45 or ts > total_dur - 0.15:
+            continue
+        if not beats or (ts - beats[-1]) >= 1.0:
+            beats.append(round(ts, 3))
+    return beats
+
+
+def build_ambient_duck_filter(punchline_beats: list[float], mute_sec: float = 0.30) -> str:
+    """Build FFmpeg filter expression that mutes background music for 0.30s right before scares/punchlines."""
+    if not punchline_beats:
+        return "volume=-18dB"
+    expr = "+".join(
+        f"between(t,{max(0.0, ts - mute_sec):.3f},{ts:.3f})"
+        for ts in punchline_beats
+    )
+    return f"volume=-18dB,volume=0:enable='{expr}'"
+
+
 def compose_cinematic_video(
     scene_pngs: list[Path],
     scene_specs: list[dict],
@@ -804,8 +1175,9 @@ def compose_cinematic_video(
     ass_path: Path,
     total_dur: float,
     out_mp4: Path,
+    explicit_punchline_beat: float = None,
 ):
-    """Build smooth 2x-supersampled 30fps Ken Burns clips, join with xfade/glitch scares, burn ASS, mix audio."""
+    """Build 2x-supersampled 30fps clips with 3s visual pattern interrupts, 0.3s music mute beats, xfade, ASS & audio mix."""
     n_scenes = len(scene_pngs)
     xfade_d = 0.30
     # Compute exact scene durations so summed duration minus (n-1)*xfade_d == total_dur
@@ -817,33 +1189,7 @@ def compose_cinematic_video(
         for idx, (png, spec) in enumerate(zip(scene_pngs, scene_specs)):
             cdur = base_d
             frames = int(round(cdur * TARGET_FPS))
-            motion = spec.get("motion", ["zoom_in", "pan_right", "handheld_horror", "zoom_out", "pan_left", "handheld_horror"][idx % 6])
-
-            # Supersample 2x (2160x3840) BEFORE zoompan for silky-smooth zero-stutter subpixel motion!
-            if motion == "zoom_in":
-                zp = f"zoompan=z='1+0.12*(on/{frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={TARGET_W}x{TARGET_H}:fps={TARGET_FPS}"
-            elif motion == "zoom_out":
-                zp = f"zoompan=z='1.12-0.11*(on/{frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={TARGET_W}x{TARGET_H}:fps={TARGET_FPS}"
-            elif motion == "pan_right":
-                zp = f"zoompan=z='1.10':x='(iw-iw/zoom)*(on/{frames})':y='ih/2-(ih/zoom/2)':d={frames}:s={TARGET_W}x{TARGET_H}:fps={TARGET_FPS}"
-            elif motion == "pan_left":
-                zp = f"zoompan=z='1.10':x='(iw-iw/zoom)*(1-on/{frames})':y='ih/2-(ih/zoom/2)':d={frames}:s={TARGET_W}x{TARGET_H}:fps={TARGET_FPS}"
-            else:  # handheld_horror
-                zp = (
-                    f"zoompan=z='1.06+0.08*(on/{frames})':"
-                    f"x='iw/2-(iw/zoom/2)+18*sin(on*0.22)':"
-                    f"y='ih/2-(ih/zoom/2)+14*cos(on*0.29)':"
-                    f"d={frames}:s={TARGET_W}x{TARGET_H}:fps={TARGET_FPS}"
-                )
-
-            vf_parts = [f"scale={TARGET_W*2}:{TARGET_H*2}:flags=lanczos"]
-            if spec.get("camera_angle") == "dutch_tilt":
-                vf_parts.append("rotate=3.2*PI/180:fillcolor=black@1,crop=iw*0.92:ih*0.92")
-            vf_parts += [zp, "format=yuv420p"]
-            # Sudden cinematic RGB-glitch scare at scene opening on horror cuts!
-            if spec.get("transition") == "glitch":
-                vf_parts.append("rgbashift=rh=16:bh=-16:rv=-6:bv=6:enable='lt(t,0.28)'")
-                vf_parts.append("eq=brightness=0.22:contrast=1.35:enable='lt(t,0.16)'")
+            vf_parts, _ = build_scene_vf_chain(spec, cdur, frames, idx)
 
             clip_mp4 = tdir / f"scene_{idx:02d}.mp4"
             subprocess.run([
@@ -857,7 +1203,7 @@ def compose_cinematic_video(
             ], check=True)
             clip_paths.append(clip_mp4)
 
-        # Build chained xfade graph + fade-in/out + Whisper ASS subtitle burn + exact dB audio mix
+        # Build chained xfade graph + Whisper ASS subtitle burn + 0.3s pre-punchline music mute + clean dB audio mix
         inputs = []
         for cp in clip_paths:
             inputs += ["-i", str(cp)]
@@ -876,14 +1222,16 @@ def compose_cinematic_video(
             prev = out_lbl
             offset += base_d - xfade_d
 
-        # Subtle intro/outro fade + burn frame-accurate multi-colored ASS karaoke subtitles
+        # Seamless loop: ZERO black fade-in and ZERO black fade-out (Frame 1 starts mid-action, last frame loops straight back)
         ass_escaped = str(ass_path).replace("\\", "\\\\").replace(":", "\\:")
-        fc.append(f"{prev}fade=t=in:st=0:d=0.25,fade=t=out:st={max(0.5, total_dur - 0.35):.2f}:d=0.35,ass={ass_escaped}[vout]")
+        fc.append(f"{prev}ass={ass_escaped}[vout]")
 
-        # Clean anti-clipping audio mix: Voice (-6 dB) + Ambient Horror (-18 dB) + SFX (-9 dB)
+        # Clean anti-clipping audio mix: Voice (-6 dB) + Ambient Horror (-18 dB with 0.30s punchline/jumpscare mutes) + SFX (-9 dB)
+        punchline_beats = compute_punchline_mute_beats(scene_specs, total_dur, xfade_d=xfade_d, explicit_beat=explicit_punchline_beat)
+        amb_filter = build_ambient_duck_filter(punchline_beats, mute_sec=0.30)
         fc.append(
             f"[{vo_idx}:a]loudnorm=I=-14:TP=-2:LRA=8,volume=-6dB[va];"
-            f"[{amb_idx}:a]volume=-18dB[aa];"
+            f"[{amb_idx}:a]{amb_filter}[aa];"
             f"[{sfx_idx}:a]volume=-9dB[sa];"
             f"[va][aa][sa]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.92:attack=5:release=50[aout]"
         )
@@ -904,7 +1252,7 @@ def compose_cinematic_video(
         ], check=True)
 
 
-# ---------- 7. Strict Local Validation (ffprobe + silence + visual glitch/freeze check) ----------
+# ---------- 7. Strict Local Validation (ffprobe + zero dead air + visual glitch/freeze check) ----------
 def validate_video(mp4_path: Path) -> tuple[bool, list[str], dict]:
     """Run strict local validation; returns (ok, errors, metrics)."""
     errors = []
@@ -912,7 +1260,6 @@ def validate_video(mp4_path: Path) -> tuple[bool, list[str], dict]:
     if not mp4_path.exists() or mp4_path.stat().st_size < 1_000_000:
         return False, ["File missing or unexpectedly small (<1 MB)"], metrics
 
-    # 1. ffprobe stream & bitrate checks
     raw = subprocess.check_output([
         "ffprobe", "-v", "error",
         "-show_entries", "format=duration,bit_rate,size",
@@ -941,29 +1288,29 @@ def validate_video(mp4_path: Path) -> tuple[bool, list[str], dict]:
         if v_mbps < 7.5:
             errors.append(f"Video bitrate {v_mbps:.2f} Mbps below 8-12 Mbps studio target")
 
-    if dur < 40.0 or dur > 59.0:
-        errors.append(f"Duration {dur:.2f}s outside valid [40.0, 59.0]s window")
+    # Punchy retention runtime window: target 30-50s (strictly 28.0..52.0s; never padded to 58s)
+    if dur < 28.0 or dur > 52.0:
+        errors.append(f"Duration {dur:.2f}s outside punchy retention [28.0, 52.0]s window (target 30-50s)")
 
-    # 2. Silent gap check (rejects unexpected dead silence >= 2.5s)
+    # Zero dead air check (rejects any silence >= 1.2s)
     sil = subprocess.run([
         "ffmpeg", "-i", str(mp4_path),
-        "-af", "silencedetect=noise=-38dB:d=2.5",
+        "-af", "silencedetect=noise=-38dB:d=1.2",
         "-f", "null", "-"
     ], capture_output=True, text=True)
     sil_matches = re.findall(r"silence_duration:\s*([0-9.]+)", sil.stderr)
-    # Ignore brief trailing fade silence at the very end
-    bad_silences = [float(x) for x in sil_matches if float(x) >= 2.5]
+    bad_silences = [float(x) for x in sil_matches if float(x) >= 1.2]
     if bad_silences:
-        errors.append(f"Detected dead silent gap(s): {bad_silences}s")
+        errors.append(f"Detected dead air / silent gap(s) >= 1.2s: {bad_silences}s")
 
-    # 3. Blackout / frozen-frame visual glitch check
+    # Blackout / frozen-frame visual glitch check
     vis = subprocess.run([
         "ffmpeg", "-i", str(mp4_path),
-        "-vf", "blackdetect=d=0.6:pix_th=0.08,freezedetect=n=0.0004:d=3.5",
+        "-vf", "blackdetect=d=0.4:pix_th=0.08,freezedetect=n=0.0004:d=3.5",
         "-f", "null", "-"
     ], capture_output=True, text=True)
     if "black_duration:" in vis.stderr:
-        errors.append("Detected black screen glitch >= 0.6s")
+        errors.append("Detected black screen glitch >= 0.4s")
     if "freeze_duration:" in vis.stderr:
         errors.append("Detected frozen/stalled frame block >= 3.5s")
 
@@ -983,21 +1330,27 @@ def render_short_with_retries(part_spec: dict, out_mp4: Path, max_retries: int =
     if not hook_ok:
         raise RuntimeError(f"ANTI-REPETITION GUARDRAIL ABORT for {out_mp4.name}: {hook_errs}")
 
+    # Mandatory Viral Retention & Growth Guardrail 3: 0-3s Hook, Recurring Cast, Hidden Easter Egg, No CTAs, 3-5 Hashtags
+    ret_ok, ret_errs = validate_viral_retention(part_spec)
+    if not ret_ok:
+        raise RuntimeError(f"VIRAL RETENTION GUARDRAIL ABORT for {out_mp4.name}: {ret_errs}")
+
     clean_lines, cues, word_count = parse_script_lines(part_spec["lines"])
-    scenes = part_spec["scenes"]
+    scenes, chosen_easter_egg = ensure_hidden_easter_egg(part_spec, clean_lines)
     if not (5 <= len(scenes) <= 6):
         raise ValueError(f"Expected 5-6 scenes per Short, got {len(scenes)}")
 
-    char_seeds = part_spec.get("character_seeds", {})
-    cast_colors = part_spec.get("cast_colors", {})
+    char_seeds, cast_colors, recurring_ids = resolve_cast_from_registry(part_spec)
     voice_cfg = part_spec.get("voice", {})
+    comment_trigger = part_spec.get("comment_trigger", "")
+    explicit_punchline_beat = part_spec.get("punchline_beat_sec")
 
     for attempt in range(1, max_retries + 1):
         t0 = time.time()
-        print(f"=== Rendering {out_mp4.name} (attempt {attempt}/{max_retries}, {word_count} words, {len(scenes)} scenes) ===", flush=True)
+        print(f"=== Rendering {out_mp4.name} (attempt {attempt}/{max_retries}, {word_count} words, {len(scenes)} scenes, cast={recurring_ids}) ===", flush=True)
         with tempfile.TemporaryDirectory(prefix="short_build_") as td:
             wdir = Path(td)
-            # 1. Scene Plates
+            # 1. Scene Plates (with characters.json seeds + hidden visual easter egg)
             scene_pngs = []
             for idx, sc in enumerate(scenes):
                 prompt = build_scene_prompt(sc, char_seeds)
@@ -1006,15 +1359,16 @@ def render_short_with_retries(part_spec: dict, out_mp4: Path, max_retries: int =
                     render_local_cinematic_plate(sc, cast_colors, png)
                 scene_pngs.append(png)
 
-            # 2. Expressive Voiceover (modulated by acting cues)
+            # 2. Expressive Voiceover (1.05x-1.10x + FFmpeg silenceremove zero dead air)
             vo_wav = wdir / "vo.wav"
             provider, vo_dur = generate_voiceover(clean_lines, vo_wav, voice_cfg, cues=cues)
-            total_dur = max(44.0, min(57.5, vo_dur + 0.9))
+            # Tight 0.12s loop seam so final line loops seamlessly straight back into word 1!
+            total_dur = max(29.0, min(51.0, vo_dur + 0.12))
 
-            # 3. Whisper Frame-Accurate Word-by-Word ASS Captions
+            # 3. Whisper Frame-Accurate 2-4 Word Active ASS Captions + Final Comment Trigger
             words = extract_whisper_words(vo_wav, " ".join(clean_lines), vo_dur)
             ass_path = wdir / "captions.ass"
-            write_word_by_word_ass(words, ass_path)
+            write_word_by_word_ass(words, ass_path, comment_trigger=comment_trigger, total_dur=total_dur)
 
             # 4. Copyright-Safe Procedural Ambient Horror Bed + Beat-Synced SFX
             seg_len = total_dur / len(scenes)
@@ -1023,13 +1377,18 @@ def render_short_with_retries(part_spec: dict, out_mp4: Path, max_retries: int =
             sfx_wav = wdir / "sfx.wav"
             generate_ambient_and_sfx(total_dur, cut_meta, amb_wav, sfx_wav)
 
-            # 5. Compose 1080x1920 @ 30fps, 8-12 Mbps H.264 + AAC
-            compose_cinematic_video(scene_pngs, scenes, vo_wav, amb_wav, sfx_wav, ass_path, total_dur, out_mp4)
+            # 5. Compose 1080x1920 @ 30fps, 8-12 Mbps H.264 + AAC (3s pattern interrupts, 0.3s punchline music mute, seamless loop)
+            compose_cinematic_video(
+                scene_pngs, scenes, vo_wav, amb_wav, sfx_wav, ass_path, total_dur, out_mp4,
+                explicit_punchline_beat=explicit_punchline_beat,
+            )
 
         # 6. Strict Local Validation
         ok, errs, metrics = validate_video(out_mp4)
         metrics["tts_provider"] = provider
         metrics["word_count"] = word_count
+        metrics["recurring_cast"] = recurring_ids
+        metrics["hidden_easter_egg"] = chosen_easter_egg
         metrics["audio_sources"] = audio_sources
         metrics["render_sec"] = round(time.time() - t0, 1)
         if ok:
@@ -1050,32 +1409,28 @@ def render_short_with_retries(part_spec: dict, out_mp4: Path, max_retries: int =
 
 def smoke_test_spec():
     return {
-        "title": "Don't Step on the Glowing Tile at 3 AM (Smoke Test) #shorts",
-        "hook_style": "cold_open_dialogue",
+        "title": "Never Work the 3 AM Roblox Pizza Shift! #Shorts",
+        "description": "Bloop thought the midnight Roblox pizza shift was easy money until Mort the ghost clocked in and the oven started laughing. Would you open the freezer door or log off? #RobloxHorror #RobloxStories #Shorts",
+        "hook_style": "mid_action_panic",
+        "hook_keyword": "pizza shift",
+        "comment_trigger": "Would you open the freezer or log off?",
+        "recurring_cast": ["Bloop", "Mort", "Inspector Brix"],
         "audio_sources": ["procedural://ambient_horror_bed", "procedural://sfx_scene_impacts"],
-        "character_seeds": {
-            "Noob": "yellow blocky noob in a torn dark green hoodie with purple decals, expressive face",
-            "Ghost": "towering pitch-black blocky shadow entity with glowing crimson teeth and volumetric mist",
-        },
-        "cast_colors": {
-            "Noob": {"skin": (244, 206, 94), "shirt": (28, 108, 72), "pants": (34, 42, 64), "accent": (176, 86, 255), "hat_color": (56, 38, 28)},
-        },
-        "voice": {"openai_voice": "onyx", "kokoro_voice": "am_michael:0.55,am_onyx:0.45"},
+        "voice": {"openai_voice": "onyx", "kokoro_voice": "am_michael:0.55,am_onyx:0.45", "speed": 1.08},
         "lines": [
-            "[whispering] Never step on the glowing purple tile in the Roblox hallway after three A M.",
-            "[deadpan] Most players respect the curse, because touching it spawns the Midnight Grinner right behind your locker.",
-            "[laughing] Except Dave, who tries doing a cool backflip over it, slips on a stray bloxy cola, and lands face-first on the glow!",
-            "[panicked] Instantly, every hallway light shatters into pitch darkness, and a glowing zero flashes above his messy hair.",
-            "[dramatic] Out of the fog rises a twelve-foot shadow with razor teeth, lunging straight at Dave's hoodie.",
-            "[screaming] Dave panics, throws a rubber chicken at its nose, and accidentally kicks the lock shut on himself!"
+            "[panicked] you never work a midnight Roblox pizza shift alone!",
+            "[whispering] The oven door slammed shut behind Bloop while Mort the purple ghost sighed and checked his watch.",
+            "[laughing] Thinking it was a glitch, Bloop tossed a frozen pepperoni like a frisbee, slipped on ranch sauce, and slid straight into the freezer!",
+            "[dramatic] Inspector Brix kicked the door open with his magnifying glass right as every kitchen bulb exploded pitch black.",
+            "[screaming] Bloop panicked, jammed a traffic cone onto the shadow monster's head, and sprinted for the back exit, and that's why"
         ],
         "scenes": [
-            {"mood": "suspense", "motion": "zoom_in", "transition": "fade", "characters": ["Noob"], "expression": "suspense", "pose": "idle", "tag_values": {"Noob": "3"}, "visual_prompt": "blocky noob peeking cautiously down a misty haunted corridor toward a glowing purple floor tile", "expression_prompt": "wide suspicious squinting eyes, tense eyebrows", "setting_prompt": "dark volumetric Roblox high school corridor with glowing lockers"},
-            {"mood": "horror", "motion": "handheld_horror", "transition": "glitch", "characters": ["Noob"], "show_monster": True, "expression": "terror", "pose": "panic", "tag_values": {"Noob": "1"}, "visual_prompt": "towering shadow monster looming behind lockers while purple light flickers", "expression_prompt": "extreme terror, bulging eyes, sweat drops", "setting_prompt": "volumetric dark fog hallway with crimson supernatural rim light"},
-            {"mood": "comedy", "motion": "pan_right", "transition": "fade", "characters": ["Noob"], "expression": "goofy", "pose": "slip", "tag_values": {"Noob": "1"}, "visual_prompt": "hilarious mid-air Roblox physics fail slipping on a spilled soda can straight onto the glowing purple tile", "expression_prompt": "unhinged goofy grin, crossed eyes, tongue sticking out mid-slip", "setting_prompt": "warm streetlight corridor with dramatic comic motion"},
-            {"mood": "horror", "motion": "handheld_horror", "transition": "glitch", "characters": ["Noob"], "show_monster": True, "monster_x": 0.60, "expression": "terror", "pose": "panic", "tag_values": {"Noob": "0"}, "visual_prompt": "hallway lights exploding in sparks as a crimson zero flashes above the noob's head", "expression_prompt": "jaw dropped wide open in pure panic", "setting_prompt": "pitch black corridor with swirling volumetric mist and shattered sparks"},
-            {"mood": "horror", "motion": "zoom_in", "transition": "glitch", "characters": ["Noob"], "show_monster": True, "monster_x": 0.54, "monster_scale": 1.4, "expression": "panic", "pose": "panic", "tag_values": {"Noob": "0"}, "visual_prompt": "twelve-foot Midnight Grinner lunging claws-first toward camera with razor white teeth", "expression_prompt": "extreme terror, arms flailing wildly", "setting_prompt": "intense red supernatural glow through dense hallway fog"},
-            {"mood": "climax", "motion": "zoom_out", "transition": "fade", "characters": ["Noob"], "show_monster": True, "monster_x": 0.66, "expression": "goofy", "pose": "hero", "tag_values": {"Noob": "0"}, "visual_prompt": "noob throwing a bright yellow rubber chicken at the giant monster's nose in a dramatic cliffhanger", "expression_prompt": "chaotic panicked grin, eyes wide", "setting_prompt": "golden-red dramatic backlight through dusty volumetric haze"},
+            {"mood": "suspense", "motion": "zoom_in", "pattern_interrupt": "punch_zoom", "transition": "fade", "characters": ["Bloop"], "expression": "suspense", "pose": "idle", "visual_prompt": "Bloop peeking cautiously into a dark haunted Roblox pizzeria kitchen at 3 AM", "expression_prompt": "wide suspicious squinting eyes, tense eyebrows", "setting_prompt": "dimly lit voxel pizzeria kitchen with glowing red oven dials"},
+            {"mood": "horror", "motion": "handheld_horror", "pattern_interrupt": "red_flash", "transition": "glitch", "characters": ["Bloop", "Mort"], "show_monster": True, "expression": "terror", "pose": "panic", "background_easter_egg": "a tiny shadowy monster casually holding a slice of pepperoni pizza in the far background", "visual_prompt": "Mort the sarcastic purple ghost checking his watch while a towering shadow looms behind the oven", "expression_prompt": "extreme terror on Bloop, half-lidded unimpressed boredom on Mort", "setting_prompt": "volumetric dark fog kitchen with purple and crimson supernatural rim light"},
+            {"mood": "comedy", "motion": "pan_right", "pattern_interrupt": "freeze_frame", "transition": "fade", "characters": ["Bloop"], "expression": "goofy", "pose": "slip", "visual_prompt": "hilarious mid-air Roblox physics fail slipping on spilled ranch sauce straight into the walk-in freezer", "expression_prompt": "unhinged goofy grin, crossed eyes, tongue sticking out mid-slip", "setting_prompt": "warm flickering pizzeria counter with chaotic comic motion"},
+            {"mood": "suspense", "motion": "handheld_horror", "pattern_interrupt": "camera_shake", "transition": "glitch", "characters": ["Inspector Brix", "Bloop"], "show_monster": True, "monster_x": 0.65, "expression": "terror", "pose": "point", "visual_prompt": "Inspector Brix dramatically kicking the kitchen door open with his glowing magnifying glass as lights explode", "expression_prompt": "intense melodramatic detective glare on Brix, pure panic on Bloop", "setting_prompt": "pitch black pizzeria hallway with flying sparks and swirling mist"},
+            {"mood": "horror", "motion": "zoom_in", "pattern_interrupt": "red_flash", "transition": "glitch", "characters": ["Bloop", "Mort"], "show_monster": True, "monster_x": 0.56, "monster_scale": 1.35, "expression": "panic", "pose": "panic", "visual_prompt": "giant grinning shadow monster lunging claws-first toward camera while Mort deadpans beside it", "expression_prompt": "extreme terror, arms flailing wildly", "setting_prompt": "intense crimson supernatural glow through dense fog"},
+            {"mood": "climax", "motion": "zoom_out", "pattern_interrupt": "punch_zoom", "transition": "fade", "characters": ["Bloop", "Inspector Brix"], "show_monster": True, "monster_x": 0.66, "expression": "goofy", "pose": "hero", "visual_prompt": "Bloop jamming a bright orange traffic cone onto the giant shadow monster's head in a chaotic cliffhanger", "expression_prompt": "chaotic panicked grin, eyes wide", "setting_prompt": "golden-red dramatic backlight through dusty volumetric haze"},
         ],
     }
 
@@ -1086,6 +1441,7 @@ def main():
     ap.add_argument("--smoke-test", action="store_true", help="Render & validate 1 cinematic 1080x1920 30fps Short + QA sheet")
     ap.add_argument("--batch-spec", default=None, help="Path to JSON array of part specs to render")
     ap.add_argument("--out-dir", default=None, help="Output directory for rendered MP4s")
+    ap.add_argument("--no-stitch", action="store_true", help="Skip auto-stitching 16:9 Full Story compilations after batch render")
     ap.add_argument("--validate-file", default=None, help="Run strict local validation on an existing MP4")
     args = ap.parse_args()
 
@@ -1116,6 +1472,13 @@ def main():
                     continue
             render_short_with_retries(item, mp4)
         print("BATCH_RENDER_COMPLETE", flush=True)
+
+        # Auto-stitch Parts 1-8 of each story into 16:9 (1920x1080) Full Story compilations!
+        if not args.no_stitch and (out_dir / "batch_metadata.json").exists():
+            stitch_script = ROOT / "scripts" / "stitch_full_stories.py"
+            if stitch_script.exists():
+                print("AUTO-STITCHING 16:9 FULL STORY COMPILATIONS...", flush=True)
+                subprocess.run([sys.executable, str(stitch_script), "--batch-dir", str(out_dir)], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":

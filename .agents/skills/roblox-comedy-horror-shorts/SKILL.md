@@ -1,83 +1,71 @@
 ---
 name: roblox-comedy-horror-shorts
-description: "Cinematic studio-grade Comedy-Horror Roblox YouTube Shorts pipeline (1080x1920 @ 30fps, 8-12 Mbps) with strict YouTube Monetization Guardrails: anti-repetition originality (unique hooks tracked in used_hooks.json, distinct settings/cast/camera angles, expressive rotated voices) and 100% copyright-safe audio (assets/audio/royalty_free/ CC0 or procedural synthesis only, enforced pre-render and pre-publish)."
+description: "Cinematic, retention-optimized Comedy-Horror Roblox YouTube Shorts + auto-stitched 16:9 Full Story pipeline. Enforces YouTube Monetization Guardrails (used_hooks.json + 100% copyright-safe CC0/procedural audio), Viral Retention Rules (0-3s mid-action hooks, silenceremove 1.05x-1.10x zero dead air, 30-50s runtime, seamless loops, comment triggers with no generic CTAs, 2-4 word active captions, 3-5 hashtags), AND Automated Growth Features: recurring characters.json cast (Bloop, Mort, Inspector Brix), 3s FFmpeg visual pattern interrupts + 0.3s pre-punchline music mute beat, hidden unmentioned visual easter eggs, and auto-stitched 16:9 Full Story compilations."
 ---
 
-# `roblox-comedy-horror-shorts` — Cinematic Production & Monetization Skill
+# `roblox-comedy-horror-shorts` — Cinematic Viral Retention, Growth & Monetization Skill
 
-This skill defines the mandatory studio-quality and **YouTube Monetization Guardrail** standards for every Comedy-Horror Roblox YouTube Short rendered in `dyingoflaughterid-maker/youtube` (including every `/sunday-batch` 56-video run). **Never violate these rules.**
+This skill defines the mandatory studio-quality, **YouTube Monetization Guardrails**, **Viral Retention Rules**, and **Automated Growth Features** for every Comedy-Horror Roblox YouTube Short and auto-stitched Full Story compilation rendered in `dyingoflaughterid-maker/youtube` (including every `/sunday-batch` run). **Never violate these rules.**
 
 ---
 
 ## MANDATORY YOUTUBE MONETIZATION GUARDRAILS (ZERO TOLERANCE)
 
-### Guardrail A: Anti-Repetition & Originality (No Mass-Produced Template Look)
-1. **Never Reuse Hooks (`used_hooks.json`):**
-   - Every story and every part MUST open with a unique hook style rotated across:
-     - `cold_open_dialogue` (character mid-argument or panicked quote)
-     - `mid_action_panic` (drop straight into a chase, fall, or jump-scare)
-     - `bizarre_discovery` (finding a cursed item, weird glitch, or hidden door)
-     - `ironic_narrator_joke` (sharp comedic observation right before chaos)
-     - `sudden_sound_cue` (a knock, screech, phone ring, or alarm breaking silence)
-     - `character_confession` (first-person regret or embarrassing admission)
-     - `countdown_tension` (immediate high-stakes timer/limit)
-     - `absurd_bet` (dumb dare triggering the horror rule)
-   - Always read and update `used_hooks.json` at the repo root. **Forbid repeating opening structures, recycled first sentences, or cliché openers** (e.g., never reuse `"In this world..."` across stories).
-2. **Vary Settings, Characters, and Camera Angles:**
-   - Every 8-part story in a 56-video batch MUST use a **distinct Roblox-style setting** (never repeat the same environment twice in a batch), **distinct character designs/outfits/silhouettes**, and **varied camera angles** across scenes:
-     - `wide_establishing` (full environmental scale)
-     - `low_angle_closeup` (looming horror dread)
-     - `ots_pov` (over-the-shoulder tension / mockery)
-     - `dutch_tilt` (unsettled tilted horror framing)
-     - `handheld_horror` (organic pan/sway)
-3. **Expressive Narration Only (No Flat / Robotic TTS):**
-   - Never use flat, monotone, or robotic TTS settings.
-   - Vary voice pacing, pitch, and emotional delivery (`[whispering]` during horror buildup, energetic `[panicked]` / `[laughing]` / `[deadpan]` during comedy twists).
-   - **Rotate voice profiles across stories and characters** (e.g., rotating ElevenLabs voice IDs, OpenAI `onyx` / `alloy` / `fable` / `nova`, or distinct Kokoro voice blends per story).
+### Guardrail A: Anti-Repetition & Originality
+1. **Never Reuse Hooks (`used_hooks.json`):** Rotate unique hook styles (`cold_open_dialogue`, `mid_action_panic`, `bizarre_discovery`, `ironic_narrator_joke`, `sudden_sound_cue`, `character_confession`, `countdown_tension`, `absurd_bet`). Always check and update `used_hooks.json`; forbid repeating opening lines, 5-word prefixes, or cliché starters (`"In this world..."`).
+2. **Distinct Worlds, Side Casts & Camera Angles:** Every 8-part story in a 56-video batch MUST use a distinct Roblox setting, fresh side characters/monsters, and varied camera angles (`wide_establishing`, `low_angle_closeup`, `ots_pov`, `dutch_tilt`, `handheld_horror`) while anchored by our recurring cast from `characters.json`.
+3. **Expressive Narration Only:** Never use flat or robotic TTS. Modulate delivery per acting cue (`[whispering]`, `[panicked]`, `[deadpan]`, `[laughing]`, `[screaming]`) and rotate voice profiles across stories/characters.
 
 ### Guardrail B: 100% Copyright-Safe Audio Only
-1. **Zero Copyrighted / Unlicensed Audio:**
-   - **NEVER** pull, download, sample, or use copyrighted music, trending TikTok/YouTube songs, commercial game audio, or unlicensed sound effects.
-2. **Approved Audio Sources ONLY:**
-   - Verified CC0 / Public Domain files inside `assets/audio/royalty_free/` (recorded in `assets/audio/royalty_free/LICENSE_MANIFEST.json`), **OR**
-   - Procedurally synthesized local audio generated by Python/FFmpeg (`procedural://...` drones, risers, stings, music-box beds, and hits).
-3. **Automated Pre-Render & Pre-Publish Enforcement:**
-   - Every Short must record its exact `audio_sources` list in `batch_metadata.json`.
-   - Both `scripts/cinematic_renderer.py` and `scripts/publish_batch.py` validate every audio source path and **immediately abort** if any audio track is outside `assets/audio/royalty_free/` and not `procedural://`.
+- **Zero copyrighted music, trending TikTok/YouTube songs, or unlicensed SFX.**
+- Audio MUST come exclusively from verified CC0/public-domain files in `assets/audio/royalty_free/` (listed in `LICENSE_MANIFEST.json`) or local procedural synthesis (`procedural://...`).
+- Enforced automatically before render (`scripts/cinematic_renderer.py`) and before publish (`scripts/publish_batch.py`) — immediate abort on any unverified source.
 
 ---
 
-## 1. High-Quality Scripting & Horror-Comedy Beats
-- **Word Budget:** Strictly **under 120 spoken words per Short** (target **95–115 words** excluding acting cues) for tight **45–58 second** pacing.
-- **Expressive Acting Markers:** Annotate dialogue with `[whispering]`, `[panicked]`, `[deadpan]`, `[dramatic]`, `[laughing]`, `[screaming]` (stripped cleanly before TTS, used to drive pacing, expression, and SFX).
-- **Fast Visual Pacing:** **5–6 fast scene cuts** per Short (~7–10s each), shifting sharply from creepy horror atmospheres to unexpected hilarious Roblox "fails".
-- **8-Part Arc Continuity:** Parts 1–7 end on sharp cliffhangers; Part 8 delivers the comedic-horror twist and payoff.
+## MANDATORY AUTOMATED GROWTH FEATURES
 
-## 2. Cinematic Movie-Grade AI Image Prompts (9:16 Vertical, 1080×1920)
-- **Mandatory Visual Style Anchor (verbatim in every scene prompt):**
+### 1. Recurring Character Cast (`characters.json`)
+- Maintain `characters.json` at the repo root defining our 3 consistent, instantly recognizable recurring Roblox-style characters:
+  1. **Bloop (`bloop` / Clueless Noob):** Yellow blocky Roblox noob in a torn dark-green hoodie with frayed sleeves, purple lightning chest decal, mismatched sneakers, crooked cap, wide expressive eyes.
+  2. **Mort (`mort` / Sarcastic Purple-Glowing Ghost):** Translucent purple-glowing blocky ghost with a crooked neon-violet necktie and haunting-shift employee lanyard who visibly hates his job.
+  3. **Inspector Brix (`brix` / Overly Dramatic Blocky Detective):** Blocky detective in a rumpled tan trench coat, dark fedora, red tie, and oversized glowing magnifying glass who treats every Roblox glitch like a noir conspiracy.
+- **Every Short MUST feature at least 1 recurring character** from `characters.json` (`recurring_cast` + scene `characters`). `scripts/cinematic_renderer.py` automatically merges each character's canonical `visual_seed` into every image prompt so viewers recognize our cast across episodes while settings and side characters rotate every story.
+
+### 2. 3-Second Visual Pattern Interrupts & 0.3s Punchline Beat (FFmpeg)
+- **Never let a static shot or slow zoom stay on screen >3–4 seconds.** `scripts/cinematic_renderer.py` automatically injects FFmpeg **visual pattern interrupts every ~3.2 seconds** inside any scene longer than `3.5s`, cycling across:
+  - `punch_zoom` (abrupt `+0.13x` punch-in zoom snap),
+  - `camera_shake` (high-energy handheld horror shake burst),
+  - `red_flash` (brief `0.22s` crimson horror flash + RGB shift),
+  - `freeze_frame` (punchy `0.45s` comedic freeze-frame beat with contrast/saturation pop).
+- **0.3-Second Pre-Punchline / Jumpscare Music Mute Beat:** Right before every major jumpscare cut and right before the final 2–3s comedy twist/cliffhanger, FFmpeg automatically mutes the background music track (`volume=0:enable='between(t, ts-0.30, ts)'`) for **0.30 seconds** so the scare or punchline slams harder.
+
+### 3. Hidden Visual Easter Eggs (Unmentioned Rewatch Triggers)
+- In **at least 1 scene per Short**, inject one funny, absurd `background_easter_egg` into the image prompt (e.g., `"a tiny shadowy monster casually holding a slice of pepperoni pizza in the far background"` or `"a crooked yellow warning sign on the wall reading 'DO NOT FEED NOOBS AFTER 3AM'"`).
+- **NEVER mention the easter egg in the voiceover** (enforced automatically by `validate_viral_retention()`). If a Short omits one, `ensure_hidden_easter_egg()` automatically injects a non-VO-colliding easter egg from `HIDDEN_EASTER_EGG_POOL`.
+
+### 4. Auto-Stitched "Full Story" Long-Form Compilations (Zero Extra Setup)
+- After rendering all 8 Shorts for each story, `scripts/stitch_full_stories.py` (invoked automatically by `scripts/cinematic_renderer.py` and `scripts/publish_batch.py`) stitches Parts 1–8 via FFmpeg into **ONE 5–7 minute `story_XXX_full.mp4`** converted to **16:9 (`1920x1080`) with a darkened Gaussian-blurred background** (`boxblur=28:4`) so it plays cleanly as a regular YouTube video (kept under 90 MB for GitHub Release + staging compatibility).
+- Uploaded to the **exact same GitHub Release `batch-XXX`** as the Shorts and appended to `queue.json` using the **exact same 6-field schema** (`download_url`, `title` like `The Haunted Roblox Pizza Shop (FULL STORY)`, `description`, `tags`, `publish_at`, `sent: false`), scheduled **1 day after Part 8 of that story goes live**.
+- Uses the exact same `queue.json` → `.github/workflows/daily-schedule.yml` → Make.com 3-module webhook pipeline (**zero changes** to GitHub Actions or Make.com).
+
+---
+
+## MANDATORY VIRAL RETENTION & LOOP RULES
+
+1. **Mid-Action 0–3s Hooks (No Intros):** Strictly forbid title cards, black fade-ins, greetings (`"Hey guys"`, `"Welcome back"`), or slow setups. Frame 1 (`t = 0.00s`) and second 1 of audio drop mid-action and speak the core story keyword (`hook_keyword`) in the first 3 seconds (first 9 words).
+2. **Zero Dead Air & Punchy Runtime (`30–50s`):** Strip all silences and slow breaths from TTS via FFmpeg `silenceremove` (`start_periods=1:start_silence=0.04:start_threshold=-38dB:stop_periods=-1:stop_duration=0.18:stop_threshold=-38dB`) at `1.05x–1.10x` speed (default `1.08x`). Never pad scripts to hit 58s — stay tightly paced at **30–50 seconds** (`<120` words).
+3. **Delayed Payoff & Seamless Loops:** Escalate the creepy mystery through the middle, hold the twist/cliffhanger until the final 2–3 seconds, and end the final line so it loops seamlessly back into Frame 1's opening word (zero black fade-in/out).
+4. **Comment Triggers (No Generic CTAs):** Strictly forbid `"like and subscribe"`, `"follow for part 2"`, `"hit the bell"`, etc. Weave a specific viewer question (`comment_trigger`) into the final 3.5 seconds as a crisp visual prompt.
+5. **Fast, High-Contrast Captions (2–4 Words Max):** Post-trim Whisper alignment → 2–4 word ASS chunks (`82px` bold white `#FFFFFF`, `8px` black outline, active bright yellow `#FFE14D`) centered in the Shorts safe zone.
+6. **Tight Metadata (3–5 Hashtags):** Unique clicky title and tight description with **exactly 3–5 tightly relevant hashtags** per video (`#RobloxHorror #RobloxStories #Shorts` for Shorts; `#RobloxHorror #RobloxStories #RobloxAnimation #FullStory` for 16:9 compilations).
+
+---
+
+## Technical Render & Validation Standards
+- **Scene Prompts (5–6 fast cuts per Short):** Movie-grade 9:16 3D Roblox anchor verbatim + `characters.json` recurring seeds + exaggerated facial acting + hidden `background_easter_egg`:
   > `Cinematic 3D render, highly detailed blocky Roblox character, expressive animated faces, rich voxel textures, hand-held camera perspective, film-grain horror aesthetic, dramatic volumetric lighting, vibrant supernatural glows, 1080x1920, 9:16 vertical, hyper-detailed environment.`
-- **Character Seed Locks:** Define consistent character anchors once per story and reuse verbatim in every scene prompt (e.g., `"yellow blocky noob in a torn dark green hoodie with purple decals"`).
-- **Exaggerated Facial Expressions:** Always prompt vivid emotion (`extreme terror, bulging trembling eyes, jaw dropped`, `unhinged goofy grin, crossed eyes`, `panicked sweat`).
-- **Provider Routing:** Uses OpenAI (`gpt-image-1` / `dall-e-3`) when `OPENAI_API_KEY` is configured, with a 2×-supersampled volumetric-lit local 3-layer `1080×1920` renderer fallback offline.
-
-## 3. Expressive Voice & Frame-Accurate Word-by-Word Subtitles
-- **TTS Priority Chain:**
-  1. **ElevenLabs** (`ELEVENLABS_API_KEY`) — expressive `eleven_turbo_v2_5` / `eleven_multilingual_v2`, rotated across stories.
-  2. **OpenAI HD TTS** (`OPENAI_API_KEY`) — `tts-1-hd` rotating expressive voices (`onyx`, `alloy`, `fable`, `nova`) at lively cadence (`speed=1.08`).
-  3. **Kokoro-82M Neural TTS** (local expressive fallback) — rotating voice blends per story (`am_michael:0.55,am_onyx:0.45`, `af_heart`, `bm_george`, `am_fenrir`, etc.).
-- **Whisper Word-by-Word Active Captions:** `faster-whisper` (`word_timestamps=True`) generates centered multi-colored `.ass` karaoke subtitles (bold white + active bright yellow `#FFE14D` word pop) burned smoothly at 30 fps.
-
-## 4. Dynamic Motion, Transitions & Smooth Render Specs (FFmpeg)
-- **Video Encoding:** `1080×1920` (9:16), **`30 fps`**, H.264 High Profile, **`8–12 Mbps`** (`-b:v 10M -maxrate 12M -bufsize 20M`), `yuv420p`, `+faststart`, **AAC `192k` @ `48 kHz`**.
-- **Smooth Ken Burns & Varied Camera Angles:** 2×-supersampled (`2160×3840`) FFmpeg `zoompan` supporting `wide_establishing`, `low_angle_closeup`, `ots_pov`, `dutch_tilt`, and `handheld_horror` without stutter or pixelation.
-- **Transitions:** Smooth `xfade=transition=fade:duration=0.30` cross-fades + sudden cinematic RGB-glitch scare transitions (`rgbashift` + flash) on horror beats.
-- **Mastered Audio Mix:** Narration at **`-6 dB`**, copyright-safe ambient horror at **`-18 dB`**, beat-synced SFX at **`-9 dB`**, soft-limited (`alimiter=limit=0.92`) against clipping.
-
-## 5. Strict Local Validation & Auto-Retry
-Every rendered `.mp4` MUST pass `validate_video()` before acceptance or publishing:
-- Valid H.264 `1080×1920 @ 30fps`, bitrate `>= 7.5 Mbps`, valid AAC `48 kHz` audio.
-- Duration strictly `40.0s <= duration <= 58.5s` (`< 40s` fails).
-- Zero dead silent gaps (`silencedetect=noise=-38dB:d=2.5`).
-- Zero black/frozen visual glitch artifacts (`blackdetect` / `freezedetect`).
-- Auto-retries failed renders up to 3 times.
-- Pre-publish monetization audit in `scripts/publish_batch.py` verifies `used_hooks.json` uniqueness, story diversity, and 100% copyright-safe audio provenance (`assets/audio/royalty_free/` or `procedural://`) before uploading.
+- **Voice Chain:** ElevenLabs (`ELEVENLABS_API_KEY`) → OpenAI `tts-1-hd` (`OPENAI_API_KEY`, `1.08x`) → Kokoro-82M neural blends (`1.08x`, modulated by acting cues).
+- **FFmpeg Shorts Output:** `1080×1920 @ 30fps`, H.264 High Profile **`8–12 Mbps`**, AAC `192k @ 48 kHz`, 2×-supersampled Ken Burns + 3s pattern interrupts + `xfade` + `rgbashift` scares, `-6 dB` voice / `-18 dB` ambient (with `0.30s` pre-punchline mutes) / `-9 dB` SFX + `alimiter`.
+- **FFmpeg Full Story Output:** `1920×1080 @ 30fps` (16:9 blurred background), H.264 High Profile VBR (`-crf 22 -maxrate 1800k`), AAC `128k @ 48 kHz`.
+- **Strict Local Validation + Auto-Retry (up to 3×):** Verifies Shorts (`1080×1920 @ 30fps`, `>= 7.5 Mbps`, `28–52s`, zero dead air `>= 1.2s`, zero black/frozen frames), Compilations (`1920×1080`, `<= 98 MB`), copyright-safe `audio_sources`, unique hooks (`used_hooks.json`), recurring `characters.json` cast, hidden easter egg, zero generic CTAs, and 3–5 hashtags.

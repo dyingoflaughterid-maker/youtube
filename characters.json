@@ -1,0 +1,93 @@
+{
+  "version": "1.0",
+  "description": "Recurring Comedy-Horror Roblox character cast referenced across every story's image prompts so viewers recognize our cast instantly across episodes while rotating fresh Roblox settings and side characters.",
+  "usage_rules": {
+    "require_recurring_cast_per_story": true,
+    "min_recurring_characters_per_short": 1,
+    "rotate_settings_and_side_characters": true,
+    "prompt_injection_mode": "always_append_canonical_visual_seed"
+  },
+  "characters": {
+    "bloop": {
+      "id": "bloop",
+      "name": "Bloop",
+      "archetype": "Clueless Noob",
+      "aliases": [
+        "Bloop",
+        "Noob",
+        "Clueless Noob",
+        "Dave"
+      ],
+      "visual_seed": "yellow blocky Roblox noob in a torn dark-green hoodie with frayed sleeves, purple lightning chest decal, mismatched chunky sneakers, slightly crooked dark-green baseball cap, and huge expressive animated eyes",
+      "personality": "hopelessly clueless, upbeat, accidentally breaks every supernatural rule and survives purely through absurd Roblox physics fails",
+      "cast_colors": {
+        "skin": [244, 206, 94],
+        "shirt": [26, 102, 66],
+        "pants": [36, 44, 68],
+        "accent": [174, 88, 255],
+        "hat_color": [34, 72, 48]
+      },
+      "voice_profile": {
+        "openai_voice": "echo",
+        "kokoro_voice": "am_fenrir:0.60,am_michael:0.40",
+        "elevenlabs_id": "TxGEqnHWrfWFTfGW9XjX",
+        "speed": 1.08,
+        "delivery": "energetic, panicked, goofy disbelief"
+      }
+    },
+    "mort": {
+      "id": "mort",
+      "name": "Mort",
+      "archetype": "Sarcastic Purple-Glowing Ghost",
+      "aliases": [
+        "Mort",
+        "Ghost",
+        "Purple Ghost",
+        "Sarcastic Ghost"
+      ],
+      "visual_seed": "translucent purple-glowing blocky Roblox ghost floating slightly off the floor, wearing a crooked neon-violet necktie and tiny laminated haunting-shift employee lanyard, shimmering lavender aura, perpetually unimpressed half-lidded expressive face who visibly hates his job",
+      "personality": "bone-dry sarcastic, exhausted supernatural shift worker who complains about haunting overtime and roasts everyone's terrible survival instincts",
+      "cast_colors": {
+        "skin": [196, 134, 255],
+        "shirt": [116, 48, 214],
+        "pants": [66, 26, 134],
+        "accent": [228, 178, 255],
+        "hat_color": [92, 36, 184]
+      },
+      "voice_profile": {
+        "openai_voice": "onyx",
+        "kokoro_voice": "am_onyx:0.65,bm_george:0.35",
+        "elevenlabs_id": "pNInz6obpgDQGcFmaJgB",
+        "speed": 1.06,
+        "delivery": "deadpan, sardonic, exhausted sighs"
+      }
+    },
+    "brix": {
+      "id": "brix",
+      "name": "Inspector Brix",
+      "archetype": "Overly Dramatic Blocky Detective",
+      "aliases": [
+        "Inspector Brix",
+        "Brix",
+        "Detective",
+        "Blocky Detective"
+      ],
+      "visual_seed": "overly dramatic blocky Roblox detective in a rumpled tan trench coat with popped collar, dark brown fedora hat, crisp crimson tie, oversized glowing magnifying glass, and intensely furrowed theatrical eyebrows",
+      "personality": "treats every ridiculous Roblox glitch like an apocalyptic noir mystery, delivers wildly confident wrong deductions with melodramatic gasps",
+      "cast_colors": {
+        "skin": [238, 198, 146],
+        "shirt": [168, 138, 98],
+        "pants": [64, 52, 44],
+        "accent": [210, 44, 54],
+        "hat_color": [58, 44, 34]
+      },
+      "voice_profile": {
+        "openai_voice": "fable",
+        "kokoro_voice": "bm_george:0.55,am_michael:0.45",
+        "elevenlabs_id": "VR6AewLTigWG4xSOukaG",
+        "speed": 1.08,
+        "delivery": "booming noir drama, rapid-fire paranoia"
+      }
+    }
+  }
+}

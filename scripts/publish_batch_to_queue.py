@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""Upload 56 rendered Shorts (7 stories x 8 parts) to a GitHub Release, append to queue.json, update state.json, and push to main.
+"""Upload 56 rendered Shorts + 7 auto-stitched 16:9 Full Story compilations to a GitHub Release,
+append all entries to queue.json (exact same Make.com webhook schema), update state.json, and push to main.
 
-Supports direct `gh release upload` and automatic fallback via orphan branch `staging/batch-XXX` +
-`.github/workflows/upload-release-batch.yml` when running in remote environments without `uploads.github.com` proxy support.
+Scheduling (zero changes to GitHub Actions or Make.com):
+  - 56 Shorts (7 stories x 8 parts): 1 Short/day from `last_scheduled_date + 1` through `+ 56` at `publish_time_utc`.
+  - 7 Full Story Compilations (`story_XXX_full.mp4`): uploaded to the exact same GitHub Release `batch-XXX`
+    and scheduled in `queue.json` **1 day after Part 8 of that story goes live** (`part_8_date + 1 day`).
+  - Newly queued items are sorted chronologically by `publish_at` so `daily-schedule.yml` dispatches them in order.
 """
 import argparse
 import datetime as dt
@@ -41,7 +45,7 @@ def save_json(path: Path, data):
 
 
 def upload_via_staging_branch(release_tag: str, mp4_paths: list[Path]):
-    """Push MP4s in 4 commits onto an orphan staging/batch-XXX branch, triggering upload-release-batch.yml."""
+    """Push MP4s in chunked commits onto an orphan staging/batch-XXX branch, triggering upload-release-batch.yml."""
     branch = f"staging/{release_tag}"
     origin_url = run(["git", "remote", "get-url", "origin"], capture=True).stdout.strip()
     wf_src = ROOT / ".github" / "workflows" / "upload-release-batch.yml"
@@ -71,7 +75,7 @@ def upload_via_staging_branch(release_tag: str, mp4_paths: list[Path]):
         run(["git", "push", "-f", "origin", branch], cwd=stage_dir)
 
     print(f"Pushed {branch}; waiting for GitHub Actions to attach all {len(mp4_paths)} assets to Release {release_tag}...", flush=True)
-    for attempt in range(40):
+    for attempt in range(45):
         time.sleep(10)
         res = run(["gh", "release", "view", release_tag, "--json", "assets"], check=False, capture=True)
         if res.returncode == 0:
@@ -82,11 +86,18 @@ def upload_via_staging_branch(release_tag: str, mp4_paths: list[Path]):
     raise SystemExit(f"Timed out waiting for all {len(mp4_paths)} assets on Release {release_tag}")
 
 
+def _format_tags(tags) -> str:
+    if isinstance(tags, list):
+        return ", ".join(str(t).strip() for t in tags if str(t).strip())
+    return str(tags or "")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dry-run", action="store_true", help="Validate 56-video metadata & schedule without calling gh/git")
+    ap.add_argument("--dry-run", action="store_true", help="Validate metadata & schedule without calling gh/git")
     ap.add_argument("--no-push", action="store_true", help="Skip git commit/push after updating queue.json and state.json")
     ap.add_argument("--use-staging", action="store_true", help="Upload assets via staging/batch-XXX GitHub Action")
+    ap.add_argument("--no-compilations", action="store_true", help="Do not include 16:9 Full Story compilations")
     ap.add_argument("--batch-dir", default=None, help="Override output/batch_XXX directory")
     args = ap.parse_args()
 
@@ -108,11 +119,20 @@ def main():
     if len(items) != VIDEOS_PER_BATCH:
         raise SystemExit(f"Expected {VIDEOS_PER_BATCH} videos in {meta_path}, found {len(items)}")
 
+    compilations = []
+    if not args.no_compilations:
+        compilations = sorted(meta.get("compilations", []), key=lambda c: int(c["story_number"]))
+
     mp4_paths = []
     for item in items:
         fp = batch_dir / item["file"]
         if not args.dry_run and not fp.exists():
-            raise SystemExit(f"Missing rendered video file: {fp}")
+            raise SystemExit(f"Missing rendered Short video file: {fp}")
+        mp4_paths.append(fp)
+    for comp in compilations:
+        fp = batch_dir / comp["file"]
+        if not args.dry_run and not fp.exists():
+            raise SystemExit(f"Missing stitched Full Story compilation file: {fp}")
         mp4_paths.append(fp)
 
     first_story = last_story + 1
@@ -124,12 +144,19 @@ def main():
     if args.dry_run:
         for item in items:
             asset_urls[item["file"]] = f"https://github.com/OWNER/REPO/releases/download/{release_tag}/{item['file']}"
+        for comp in compilations:
+            asset_urls[comp["file"]] = f"https://github.com/OWNER/REPO/releases/download/{release_tag}/{comp['file']}"
     else:
         batch_title = meta.get("batch_title", f"Stories #{first_story:03d}-#{last_story_new:03d}")
+        comp_note = (
+            f"\n- **Full Story 16:9 Compilations:** {len(compilations)} auto-stitched `story_XXX_full.mp4` long-form videos (scheduled 1 day after each story's Part 8)"
+            if compilations else ""
+        )
         notes = (
             f"Automated Comedy-Horror Roblox Shorts weekly batch **{batch_id}** ({batch_title}).\n\n"
             f"- **Stories:** #{first_story:03d} through #{last_story_new:03d} (7 stories x 8 parts = 56 vertical Shorts)\n"
-            f"- **Schedule:** 1 public Short/day from `{first_day}` through `{last_day}` at `{pub_time}` (7:00 PM IST)"
+            f"- **Shorts Schedule:** 1 public Short/day from `{first_day}` through `{last_day}` at `{pub_time}` (7:00 PM IST)"
+            f"{comp_note}"
         )
         # Ensure release exists
         chk = run(["gh", "release", "view", release_tag, "--json", "assets"], check=False, capture=True)
@@ -139,7 +166,9 @@ def main():
         else:
             existing = json.loads(chk.stdout).get("assets", [])
 
-        if len(existing) >= len(mp4_paths):
+        existing_names = {a["name"] for a in existing}
+        needed_names = {p.name for p in mp4_paths}
+        if needed_names.issubset(existing_names):
             asset_urls = {a["name"]: a["url"] for a in existing}
         elif args.use_staging:
             asset_urls = upload_via_staging_branch(release_tag, mp4_paths)
@@ -157,24 +186,59 @@ def main():
                 res = run(["gh", "release", "view", release_tag, "--json", "assets"], capture=True)
                 asset_urls = {a["name"]: a["url"] for a in json.loads(res.stdout).get("assets", [])}
 
-    new_entries = []
+    # Build chronological queue entries (Shorts + Full Story compilations using exact same 6-field schema)
+    staged_entries: list[tuple[str, int, dict]] = []
+    part8_dates: dict[int, dt.date] = {}
+
     for idx, item in enumerate(items, start=1):
         fname = item["file"]
         url = asset_urls.get(fname)
         if not url:
             raise SystemExit(f"Release asset URL missing for {fname}")
         pub_date = last_date + dt.timedelta(days=idx)
+        if int(item["part"]) == PARTS_PER_STORY:
+            part8_dates[int(item["story_number"])] = pub_date
         publish_at = f"{pub_date.isoformat()}T{pub_time}"
-        tags = item.get("tags", [])
-        tags_str = ", ".join(str(t).strip() for t in tags if str(t).strip()) if isinstance(tags, list) else str(tags)
-        new_entries.append({
-            "download_url": url,
-            "title": item["title"],
-            "description": item["description"],
-            "tags": tags_str,
-            "publish_at": publish_at,
-            "sent": False,
-        })
+        staged_entries.append((
+            publish_at,
+            0,  # Short first when sharing a calendar date with prior story's Full Story
+            {
+                "download_url": url,
+                "title": item["title"],
+                "description": item["description"],
+                "tags": _format_tags(item.get("tags", [])),
+                "publish_at": publish_at,
+                "sent": False,
+            },
+        ))
+
+    for comp in compilations:
+        fname = comp["file"]
+        snum = int(comp["story_number"])
+        url = asset_urls.get(fname)
+        if not url:
+            raise SystemExit(f"Release asset URL missing for compilation {fname}")
+        p8_date = part8_dates.get(snum)
+        if p8_date is None:
+            raise SystemExit(f"Cannot schedule compilation {fname}: Part 8 date missing for story {snum}")
+        # Scheduled exactly 1 day after Part 8 of that story goes live!
+        comp_date = p8_date + dt.timedelta(days=1)
+        publish_at = f"{comp_date.isoformat()}T{pub_time}"
+        staged_entries.append((
+            publish_at,
+            1,
+            {
+                "download_url": url,
+                "title": comp["title"],
+                "description": comp["description"],
+                "tags": _format_tags(comp.get("tags", [])),
+                "publish_at": publish_at,
+                "sent": False,
+            },
+        ))
+
+    staged_entries.sort(key=lambda t: (t[0], t[1]))
+    new_entries = [entry for _, _, entry in staged_entries]
 
     queue = load_json(QUEUE_PATH) if QUEUE_PATH.exists() else []
     if not isinstance(queue, list):
@@ -188,17 +252,23 @@ def main():
     }
 
     if args.dry_run:
-        print(f"DRY-RUN OK: {release_tag}, {len(new_entries)} entries ({new_entries[0]['publish_at']} .. {new_entries[-1]['publish_at']})")
+        print(
+            f"DRY-RUN OK: {release_tag}, {len(items)} Shorts + {len(compilations)} Full Story compilations "
+            f"= {len(new_entries)} queue entries ({new_entries[0]['publish_at']} .. {new_entries[-1]['publish_at']})"
+        )
         print("DRY-RUN STATE:", json.dumps(new_state))
         return
 
     save_json(QUEUE_PATH, queue)
     save_json(STATE_PATH, new_state)
-    print(f"Appended {len(new_entries)} videos to {QUEUE_PATH} (total={len(queue)}) and updated {STATE_PATH} -> {last_day}")
+    print(
+        f"Appended {len(new_entries)} entries ({len(items)} Shorts + {len(compilations)} Full Story compilations) "
+        f"to {QUEUE_PATH} (total={len(queue)}) and updated {STATE_PATH} -> {last_day}"
+    )
 
     if not args.no_push:
         run(["git", "add", "state.json", "queue.json"])
-        run(["git", "commit", "-m", f"Queue {release_tag} (56 Shorts: {first_day} to {last_day})"])
+        run(["git", "commit", "-m", f"Queue {release_tag} ({len(items)} Shorts + {len(compilations)} Full Story compilations: {first_day} to {last_day})"])
         run(["git", "push", "origin", "main"])
         print("Pushed to main — daily-schedule.yml will dispatch 8 videos/day to Make.com.")
 
