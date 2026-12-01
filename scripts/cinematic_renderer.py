@@ -50,6 +50,9 @@ STYLE_ANCHOR = (
 TARGET_W, TARGET_H = 1080, 1920
 TARGET_FPS = 30
 AUDIO_SR = 48000
+ROYALTY_FREE_DIR = (ROOT / "assets" / "audio" / "royalty_free").resolve()
+LICENSE_MANIFEST_PATH = ROYALTY_FREE_DIR / "LICENSE_MANIFEST.json"
+USED_HOOKS_PATH = ROOT / "used_hooks.json"
 
 
 def load_dotenv_into_env():
@@ -65,6 +68,70 @@ def load_dotenv_into_env():
             k, v = k.strip(), v.strip().strip('"').strip("'")
             if k and v and k not in os.environ:
                 os.environ[k] = v
+
+
+# ---------- 0. YouTube Monetization Guardrails (Copyright-Safe Audio + Anti-Repetition) ----------
+def validate_audio_sources(sources: list[str]) -> tuple[bool, list[str]]:
+    """Verify every audio track comes ONLY from assets/audio/royalty_free/ (CC0 manifest) or procedural://."""
+    errors = []
+    if not sources or not isinstance(sources, list):
+        return False, ["No audio_sources declared; every render must declare verified audio provenance."]
+
+    manifest_files = {}
+    if LICENSE_MANIFEST_PATH.exists():
+        try:
+            manifest_files = json.loads(LICENSE_MANIFEST_PATH.read_text(encoding="utf-8")).get("verified_files", {})
+        except Exception as e:
+            errors.append(f"Failed to parse LICENSE_MANIFEST.json: {e}")
+
+    for src in sources:
+        s = str(src).strip()
+        if not s:
+            errors.append("Empty audio source entry detected.")
+            continue
+        if s.startswith("procedural://"):
+            continue
+        if re.match(r"^[a-zA-Z]+://", s):
+            errors.append(f"Unverified external audio URL forbidden by copyright guardrail: {s}")
+            continue
+        resolved = (ROOT / s).resolve() if not Path(s).is_absolute() else Path(s).resolve()
+        try:
+            rel = resolved.relative_to(ROYALTY_FREE_DIR)
+        except ValueError:
+            errors.append(f"Audio file outside assets/audio/royalty_free/ forbidden: {s}")
+            continue
+        if not resolved.exists():
+            errors.append(f"Declared royalty-free audio file does not exist: {s}")
+            continue
+        if str(rel) not in manifest_files:
+            errors.append(f"Audio file '{rel}' is missing CC0/public-domain verification in assets/audio/royalty_free/LICENSE_MANIFEST.json")
+    return len(errors) == 0, errors
+
+
+def validate_hook_uniqueness(part_spec: dict, check_registry: bool = True) -> tuple[bool, list[str]]:
+    """Enforce unique opening hooks and forbid repeated clichés tracked in used_hooks.json."""
+    errors = []
+    lines = part_spec.get("lines", [])
+    if not lines:
+        return False, ["Missing lines in part_spec"]
+    first_raw = ACTING_CUE_RE.sub("", lines[0]).strip()
+    low = first_raw.lower()
+    pref = " ".join(re.sub(r"[^a-z0-9\s]", "", low).split()[:5])
+    hook_style = part_spec.get("hook_style", "")
+
+    if check_registry and USED_HOOKS_PATH.exists():
+        reg = json.loads(USED_HOOKS_PATH.read_text(encoding="utf-8"))
+        allowed = set(reg.get("allowed_hook_styles", []))
+        if hook_style and allowed and hook_style not in allowed:
+            errors.append(f"hook_style '{hook_style}' not in allowed_hook_styles")
+        for cl in reg.get("forbidden_cliche_openings", []):
+            if low.startswith(cl.lower().strip()):
+                errors.append(f"Opening line uses forbidden repeated cliché '{cl}': {first_raw}")
+        for entry in reg.get("entries", []):
+            epref = " ".join(re.sub(r"[^a-z0-9\s]", "", ACTING_CUE_RE.sub("", entry.get("opening_line", "")).lower()).split()[:5])
+            if epref and epref == pref:
+                errors.append(f"Opening hook prefix '{pref}' already used in used_hooks.json ({entry.get('story_title') or entry.get('file')})")
+    return len(errors) == 0, errors
 
 
 # ---------- 1. Script & Prompt Processing ----------
@@ -83,8 +150,8 @@ def parse_script_lines(raw_lines):
         spoken = re.sub(r"\s+", " ", spoken).strip()
         total_words += len(spoken.split())
         clean_lines.append(spoken)
-    if total_words > 125:
-        raise ValueError(f"Script has {total_words} spoken words (limit <= 120 words per Short).")
+    if total_words > 120:
+        raise ValueError(f"Script has {total_words} spoken words (strict limit <= 120 words per Short).")
     return clean_lines, cues, total_words
 
 
@@ -471,7 +538,7 @@ def tts_openai(text: str, out_wav: Path, voice: str = "onyx", speed: float = 1.0
 _KOKORO = None
 
 
-def tts_kokoro(lines: list[str], out_wav: Path, voice_spec: str = "am_michael:0.55,am_onyx:0.45", speed: float = 1.04):
+def tts_kokoro(lines: list[str], out_wav: Path, voice_spec: str = "am_michael:0.55,am_onyx:0.45", speed: float = 1.04, cues: list[list[str]] = None):
     global _KOKORO
     from kokoro_onnx import Kokoro
     if _KOKORO is None:
@@ -487,8 +554,18 @@ def tts_kokoro(lines: list[str], out_wav: Path, voice_spec: str = "am_michael:0.
     chunks = []
     sr = 24000
     for i, ln in enumerate(lines):
-        x, sr = _KOKORO.create(ln, voice=voice, speed=speed, lang="en-us")
-        x = np.asarray(x, dtype=np.float32)
+        line_cues = set((cues[i] if cues and i < len(cues) else []))
+        if "whispering" in line_cues or "dramatic" in line_cues:
+            line_speed = max(0.90, speed * 0.92)
+            gain = 0.84 if "whispering" in line_cues else 1.0
+        elif "panicked" in line_cues or "screaming" in line_cues or "laughing" in line_cues:
+            line_speed = min(1.22, speed * 1.09)
+            gain = 1.05
+        else:
+            line_speed = speed
+            gain = 1.0
+        x, sr = _KOKORO.create(ln, voice=voice, speed=line_speed, lang="en-us")
+        x = np.asarray(x, dtype=np.float32) * gain
         idx = np.where(np.abs(x) > 0.012)[0]
         if len(idx) > 0:
             x = x[max(0, idx[0] - int(0.03 * sr)):min(len(x), idx[-1] + int(0.03 * sr))]
@@ -508,7 +585,7 @@ def tts_kokoro(lines: list[str], out_wav: Path, voice_spec: str = "am_michael:0.
     raw24.unlink(missing_ok=True)
 
 
-def generate_voiceover(lines: list[str], out_wav: Path, voice_cfg: dict) -> tuple[str, float]:
+def generate_voiceover(lines: list[str], out_wav: Path, voice_cfg: dict, cues: list[list[str]] = None) -> tuple[str, float]:
     full_text = " ".join(lines)
     provider = "kokoro-82m"
     if tts_elevenlabs(full_text, out_wav, voice_id=voice_cfg.get("elevenlabs_id", "pNInz6obpgDQGcFmaJgB")):
@@ -516,7 +593,7 @@ def generate_voiceover(lines: list[str], out_wav: Path, voice_cfg: dict) -> tupl
     elif tts_openai(full_text, out_wav, voice=voice_cfg.get("openai_voice", "onyx"), speed=1.08):
         provider = "openai-tts-1-hd"
     else:
-        tts_kokoro(lines, out_wav, voice_spec=voice_cfg.get("kokoro_voice", "am_michael:0.55,am_onyx:0.45"), speed=1.02)
+        tts_kokoro(lines, out_wav, voice_spec=voice_cfg.get("kokoro_voice", "am_michael:0.55,am_onyx:0.45"), speed=1.02, cues=cues)
 
     dur = float(subprocess.check_output([
         "ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -759,7 +836,10 @@ def compose_cinematic_video(
                     f"d={frames}:s={TARGET_W}x{TARGET_H}:fps={TARGET_FPS}"
                 )
 
-            vf_parts = [f"scale={TARGET_W*2}:{TARGET_H*2}:flags=lanczos", zp, "format=yuv420p"]
+            vf_parts = [f"scale={TARGET_W*2}:{TARGET_H*2}:flags=lanczos"]
+            if spec.get("camera_angle") == "dutch_tilt":
+                vf_parts.append("rotate=3.2*PI/180:fillcolor=black@1,crop=iw*0.92:ih*0.92")
+            vf_parts += [zp, "format=yuv420p"]
             # Sudden cinematic RGB-glitch scare at scene opening on horror cuts!
             if spec.get("transition") == "glitch":
                 vf_parts.append("rgbashift=rh=16:bh=-16:rv=-6:bv=6:enable='lt(t,0.28)'")
@@ -892,6 +972,17 @@ def validate_video(mp4_path: Path) -> tuple[bool, list[str], dict]:
 
 def render_short_with_retries(part_spec: dict, out_mp4: Path, max_retries: int = 3, contact_sheet: Path = None) -> dict:
     """Render one Short end-to-end and automatically retry up to max_retries if validation fails."""
+    # Mandatory Monetization Guardrail 1: Copyright-Safe Audio Check (aborts immediately on unverified source)
+    audio_sources = part_spec.get("audio_sources", ["procedural://ambient_horror_bed", "procedural://sfx_scene_impacts"])
+    audio_ok, audio_errs = validate_audio_sources(audio_sources)
+    if not audio_ok:
+        raise RuntimeError(f"COPYRIGHT-SAFE AUDIO GUARDRAIL ABORT for {out_mp4.name}: {audio_errs}")
+
+    # Mandatory Monetization Guardrail 2: Anti-Repetition & Unique Hook Check
+    hook_ok, hook_errs = validate_hook_uniqueness(part_spec, check_registry=True)
+    if not hook_ok:
+        raise RuntimeError(f"ANTI-REPETITION GUARDRAIL ABORT for {out_mp4.name}: {hook_errs}")
+
     clean_lines, cues, word_count = parse_script_lines(part_spec["lines"])
     scenes = part_spec["scenes"]
     if not (5 <= len(scenes) <= 6):
@@ -915,9 +1006,9 @@ def render_short_with_retries(part_spec: dict, out_mp4: Path, max_retries: int =
                     render_local_cinematic_plate(sc, cast_colors, png)
                 scene_pngs.append(png)
 
-            # 2. Expressive Voiceover
+            # 2. Expressive Voiceover (modulated by acting cues)
             vo_wav = wdir / "vo.wav"
-            provider, vo_dur = generate_voiceover(clean_lines, vo_wav, voice_cfg)
+            provider, vo_dur = generate_voiceover(clean_lines, vo_wav, voice_cfg, cues=cues)
             total_dur = max(44.0, min(57.5, vo_dur + 0.9))
 
             # 3. Whisper Frame-Accurate Word-by-Word ASS Captions
@@ -925,7 +1016,7 @@ def render_short_with_retries(part_spec: dict, out_mp4: Path, max_retries: int =
             ass_path = wdir / "captions.ass"
             write_word_by_word_ass(words, ass_path)
 
-            # 4. Ambient Horror Bed + Beat-Synced SFX
+            # 4. Copyright-Safe Procedural Ambient Horror Bed + Beat-Synced SFX
             seg_len = total_dur / len(scenes)
             cut_meta = [{"start": i * seg_len, "mood": sc.get("mood", "horror"), "transition": sc.get("transition", "fade")} for i, sc in enumerate(scenes)]
             amb_wav = wdir / "ambient.wav"
@@ -939,6 +1030,7 @@ def render_short_with_retries(part_spec: dict, out_mp4: Path, max_retries: int =
         ok, errs, metrics = validate_video(out_mp4)
         metrics["tts_provider"] = provider
         metrics["word_count"] = word_count
+        metrics["audio_sources"] = audio_sources
         metrics["render_sec"] = round(time.time() - t0, 1)
         if ok:
             print(f"  VALID_OK {out_mp4.name}: {metrics}", flush=True)
@@ -959,6 +1051,8 @@ def render_short_with_retries(part_spec: dict, out_mp4: Path, max_retries: int =
 def smoke_test_spec():
     return {
         "title": "Don't Step on the Glowing Tile at 3 AM (Smoke Test) #shorts",
+        "hook_style": "cold_open_dialogue",
+        "audio_sources": ["procedural://ambient_horror_bed", "procedural://sfx_scene_impacts"],
         "character_seeds": {
             "Noob": "yellow blocky noob in a torn dark green hoodie with purple decals, expressive face",
             "Ghost": "towering pitch-black blocky shadow entity with glowing crimson teeth and volumetric mist",

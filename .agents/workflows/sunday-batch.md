@@ -1,49 +1,50 @@
 ---
-description: Run the unattended weekly 56-video Comedy-Horror Roblox YouTube Shorts batch using the upgraded cinematic roblox-comedy-horror-shorts pipeline (1080x1920 @ 30fps, 8-12 Mbps, ElevenLabs/OpenAI/Kokoro TTS, Whisper word-by-word captions, smooth Ken Burns + glitch transitions, strict validation + auto-retry, GitHub Release batch-XXX, queue.json + state.json).
+description: Run the unattended weekly 56-video Comedy-Horror Roblox YouTube Shorts batch enforcing both YouTube Monetization Guardrails (Anti-Repetition via used_hooks.json + 100% Copyright-Safe Audio via assets/audio/royalty_free/ or procedural synthesis), cinematic 1080x1920 @ 30fps 8-12 Mbps rendering, Whisper captions, strict validation + auto-retry, GitHub Release batch-XXX, queue.json + state.json.
 ---
 
-# `/sunday-batch` — Upgraded Cinematic 56-Video Comedy-Horror Roblox Shorts Pipeline
+# `/sunday-batch` — Cinematic 56-Video Pipeline (With Monetization Guardrails)
 
-Read and strictly enforce `.agents/skills/roblox-comedy-horror-shorts/SKILL.md` for every single video.
+Read and strictly enforce `.agents/skills/roblox-comedy-horror-shorts/SKILL.md` for every single Short.
 Repository root: `/home/antigravity/dyingoflaughterid-maker/youtube`.
 
-## Step 1: Read `state.json` & Compute Batch Identity
+## Step 1: Read `state.json` & `used_hooks.json`
 1. Read `state.json` at repository root:
    - `batch_num = (last_story_number // 7) + 1`
-   - `batch_id = batch_{batch_num:03d}`
-   - `release_tag = batch-{batch_num:03d}`
-   - Stories: `last_story_number + 1` through `last_story_number + 7` (7 stories × 8 parts = **56 Shorts**).
-   - Daily schedule: `last_scheduled_date + 1 day` through `last_scheduled_date + 56 days` at `publish_time_utc` (`13:30:00Z` = 7:00 PM IST).
-2. Create `output/<batch_id>/`.
+   - `batch_id = batch_{batch_num:03d}` · `release_tag = batch-{batch_num:03d}`
+   - Stories: `last_story_number + 1` .. `last_story_number + 7` (7 stories × 8 parts = **56 Shorts**).
+   - Daily schedule: `last_scheduled_date + 1 day` .. `+ 56 days` at `publish_time_utc` (`13:30:00Z` = 7:00 PM IST).
+2. Read `used_hooks.json` to load every previously used opening line, hook style, and forbidden cliché opener.
+3. Create `output/<batch_id>/`.
 
-## Step 2: Script 7 Connected 8-Part Stories (56 Punchy `<120`-Word Scripts)
-For each of the 7 stories:
-- Define a locked **character seed sheet** (consistent visual descriptions reused verbatim across every scene prompt) and a unique Roblox Comedy-Horror world rule.
-- Write 8 connected Shorts (**Parts 1–7 end on sharp cliffhangers; Part 8 delivers the payoff**).
-- Strictly enforce **under 120 spoken words per Short** (target 95–115 words), include expressive acting cues (`[whispering]`, `[panicked]`, `[deadpan]`, `[laughing]`), and structure **5–6 fast scene cuts** per Short with movie-grade 9:16 3D Roblox prompts specifying exaggerated facial expressions and volumetric horror-comedy lighting.
-- Save `output/<batch_id>/batch_bible.md` and `output/<batch_id>/batch_specs.json` (input spec for `scripts/cinematic_renderer.py`) + `output/<batch_id>/batch_metadata.json`.
+## Step 2: Script 7 Distinct Original Stories (Anti-Repetition Guardrail)
+Design **7 completely distinct Comedy-Horror Roblox stories × 8 parts (56 Shorts)**:
+- **Unique Hooks (Mandatory):** Rotate hook styles (`cold_open_dialogue`, `mid_action_panic`, `bizarre_discovery`, `ironic_narrator_joke`, `sudden_sound_cue`, `character_confession`, `countdown_tension`, `absurd_bet`) so **no two parts in a row and no two stories reuse an opening structure, cliché phrase, or hook** already in `used_hooks.json`.
+- **Distinct Worlds, Casts & Camera Angles:** All 7 stories MUST have different Roblox settings, distinct character seed outfits/silhouettes, rotated expressive voice profiles, and varied camera angles (`wide_establishing`, `low_angle_closeup`, `ots_pov`, `dutch_tilt`, `handheld_horror`) across their 5–6 scenes.
+- **Word Budget & Acting Markers:** Strictly **under 120 spoken words per Short** (target 95–115 words) with expressive voice-acting markers (`[whispering]`, `[panicked]`, `[deadpan]`, `[laughing]`, `[screaming]`). Parts 1–7 end on sharp cliffhangers; Part 8 delivers the payoff.
+- **Copyright-Safe Audio Manifest:** For every Short in `batch_metadata.json`, explicitly record `audio_sources` referencing **ONLY** verified CC0 files in `assets/audio/royalty_free/` or locally synthesized `procedural://...` tracks.
+- Save `output/<batch_id>/batch_bible.md`, `output/<batch_id>/batch_specs.json`, and `output/<batch_id>/batch_metadata.json`.
 
-## Step 3: Render All 56 Cinematic Shorts Unattended + Strict Validation
-Run `scripts/cinematic_renderer.py` (which reads `OpenMontage/.env` + environment keys automatically):
+## Step 3: Render All 56 Cinematic Shorts + Strict Validation & Auto-Retry
+Run:
 ```bash
 ~/.roblox-shorts-venv/bin/python3 scripts/cinematic_renderer.py --batch-spec output/<batch_id>/batch_specs.json --out-dir output/<batch_id>
 ```
-For every part, `cinematic_renderer.py` automatically executes:
-1. **Cinematic 9:16 Scene Plates (`1080×1920`):** Generates movie-grade 3D Roblox visuals via OpenAI image API when `OPENAI_API_KEY` is configured, or high-precision 2×-supersampled volumetric-lit local 9:16 plates when offline.
-2. **Expressive TTS:** Uses ElevenLabs (`ELEVENLABS_API_KEY`) → OpenAI `tts-1-hd` (`OPENAI_API_KEY`, `onyx`/`alloy`) → Kokoro-82M neural TTS (expressive local fallback).
-3. **Whisper Word-by-Word Active Subtitles:** Aligns every spoken word with `faster-whisper` (`word_timestamps=True`) and generates centered multi-colored (bold white + active bright yellow `#FFE14D`) `.ass` karaoke subtitles burned cleanly at 30 fps.
-4. **Smooth Motion, Transitions & Audio Mix (FFmpeg):**
-   - 2×-supersampled smooth `zoompan` Ken Burns motion & subtle handheld horror sway (`1080×1920 @ 30fps`, `8–12 Mbps` H.264 High Profile, `192k` AAC).
-   - Smooth `xfade` cross-fades + sudden cinematic RGB-glitch scare cuts on horror beats.
-   - Clean audio mix: voice at `-6 dB`, ambient comedy-horror score at `-18 dB`, impact/jumpscare SFX at `-9 dB`, soft-limited against clipping.
-5. **Strict Local Validation + Auto-Retry (up to 3×):** Validates `duration >= 40s` (`45–58s` target), `1080×1920 @ 30fps`, bitrate `>= 7.5 Mbps`, zero silent gaps (`silencedetect`), and zero black/frozen visual glitches (`blackdetect`/`freezedetect`). Automatically re-renders any failing part.
+`cinematic_renderer.py` enforces on every single Short:
+- Anti-repetition hook check against `used_hooks.json` (aborts on duplicate/cliché hooks and logs new hooks).
+- Copyright-safe audio check (aborts immediately if any audio track is outside `assets/audio/royalty_free/` and not `procedural://`).
+- Movie-grade 9:16 `1080×1920` plates + varied camera angles (including Dutch tilt, low-angle horror, OTS POV, wide establishing).
+- Expressive rotated TTS (ElevenLabs → OpenAI `tts-1-hd` → Kokoro-82M) + Whisper word-by-word yellow/white ASS subtitles.
+- Smooth 2×-supersampled 30fps `8–12 Mbps` FFmpeg Ken Burns + `xfade` & RGB glitch-scare transitions + `-6 dB` voice / `-18 dB` ambient / `-9 dB` SFX audio mix.
+- Strict `ffprobe`, `duration >= 40s`, `silencedetect`, `blackdetect`, and `freezedetect` validation with automatic retry (up to 3×).
 
-## Step 4: Validate, Upload Release, Queue 56 Videos, Update `state.json` & Push
+## Step 4: Pre-Publish Monetization & Copyright Audit, Release, Queue & Push
 Run:
 ```bash
 python3 scripts/publish_batch.py
 ```
-`publish_batch.py` runs strict `ffprobe` + silence/glitch validation across all 56 `.mp4` files before uploading them to GitHub Release `batch-XXX` (directly via `gh release upload` or automatically via `staging/batch-XXX` + `.github/workflows/upload-release-batch.yml`), appends all 56 public `download_url` records (`sent: false`, spaced 1 day apart) to `queue.json`, advances `state.json` (`+7` stories, `+56` days), commits `state.json` + `queue.json`, and pushes to `main`.
+`publish_batch.py` blocks publishing unless ALL 56 Shorts pass:
+1. **100% Copyright-Safe Audio Audit:** Verifies every audio track in every Short comes exclusively from `assets/audio/royalty_free/` (verified in `LICENSE_MANIFEST.json`) or `procedural://` — aborts immediately if any unverified audio source is detected.
+2. **Anti-Repetition & Diversity Audit:** Verifies unique opening hooks (no duplicates inside the batch or against `used_hooks.json`), 7 distinct settings across the 7 stories, and rotated expressive voice profiles.
+3. **Strict Media Quality Audit:** `1080×1920 @ 30fps`, `8–12 Mbps`, `duration >= 40s`, zero silent gaps, zero visual glitches.
 
-## Step 5: Report Summary
-Output the GitHub Release URL, validation metrics (min/max/avg duration & bitrate), updated `state.json`, and the 7-story schedule table.
+Once all audits pass, `publish_batch.py` uploads all 56 `.mp4` assets to GitHub Release `batch-XXX`, appends all 56 daily slots (`sent: false`) to `queue.json`, updates `state.json` (`+7` stories, `+56` days) and `used_hooks.json`, commits, and pushes to `main`.

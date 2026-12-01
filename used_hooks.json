@@ -1,0 +1,78 @@
+{
+  "allowed_hook_styles": [
+    "cold_open_dialogue",
+    "mid_action_panic",
+    "bizarre_discovery",
+    "ironic_narrator_joke",
+    "sudden_sound_cue",
+    "character_confession",
+    "countdown_tension",
+    "absurd_bet"
+  ],
+  "forbidden_cliche_openings": [
+    "in this world",
+    "in this school",
+    "in this neighborhood",
+    "in this midnight carnival",
+    "in this midnight subway",
+    "at pinewood camp"
+  ],
+  "entries": [
+    {
+      "batch": "batch_001",
+      "story_number": 1,
+      "story_title": "The Laugh Tax",
+      "hook_style": "eerie_rule_warning",
+      "opening_line": "In this world, a glowing number over your head counts every laugh left before midnight.",
+      "setting": "lantern_alley"
+    },
+    {
+      "batch": "batch_001",
+      "story_number": 2,
+      "story_title": "Don't Blink at 3 AM",
+      "hook_style": "eerie_rule_warning",
+      "opening_line": "In this school, once the hall clock hits three AM, a glowing blink counter appears above your head.",
+      "setting": "haunted_school"
+    },
+    {
+      "batch": "batch_001",
+      "story_number": 3,
+      "story_title": "The Truth Bubble",
+      "hook_style": "eerie_rule_warning",
+      "opening_line": "In this world, a glowing ring floats over your head and counts every lie you tell after dusk.",
+      "setting": "haunted_mall"
+    },
+    {
+      "batch": "batch_001",
+      "story_number": 4,
+      "story_title": "Floor Is Lava After Sunset",
+      "hook_style": "eerie_rule_warning",
+      "opening_line": "In this neighborhood, the second the sun sets, a glowing ten-second timer appears when you touch the ground.",
+      "setting": "lava_suburbs"
+    },
+    {
+      "batch": "batch_001",
+      "story_number": 5,
+      "story_title": "Your Shadow Keeps Score",
+      "hook_style": "eerie_rule_warning",
+      "opening_line": "In this midnight carnival, a glowing fear percentage floats above every visitor's head.",
+      "setting": "midnight_carnival"
+    },
+    {
+      "batch": "batch_001",
+      "story_number": 6,
+      "story_title": "The Compliment Curse",
+      "hook_style": "eerie_rule_warning",
+      "opening_line": "At Pinewood Camp, five glowing hearts float over every camper's head to measure their politeness.",
+      "setting": "camp_bridge"
+    },
+    {
+      "batch": "batch_001",
+      "story_number": 7,
+      "story_title": "Never Answer the Green Phone",
+      "hook_style": "eerie_rule_warning",
+      "opening_line": "In this midnight subway, if a glowing neon-green payphone rings on the platform, never pick it up.",
+      "setting": "neon_subway"
+    }
+  ]
+}
