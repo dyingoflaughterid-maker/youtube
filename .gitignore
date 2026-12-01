@@ -4,6 +4,8 @@ output/
 *.mov
 *.wav
 *.mp3
+!assets/audio/royalty_free/**/*.mp3
+!assets/audio/royalty_free/**/*.wav
 
 # OpenMontage local checkout / runtime artifacts & secrets
 OpenMontage
