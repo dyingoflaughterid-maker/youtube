@@ -311,6 +311,10 @@ def audit_viral_retention(videos: list[dict], compilations: list[dict] = None) -
                 if cta in low_blob:
                     errors.append(f"{fname}: forbidden generic CTA '{cta}' found in {field_name}")
 
+        # Require a specific viewer comment_trigger question (no generic CTAs)
+        if not comment_trigger or "?" not in comment_trigger:
+            errors.append(f"{fname}: missing specific viewer question in 'comment_trigger' (e.g. 'Would you open the door or log off?')")
+
         # 0-3s mid-action hook check (no greetings + core keyword in first 9 words)
         if opening_line:
             clean_open = re.sub(r"\[[^\]]+\]", "", opening_line).strip().lower()

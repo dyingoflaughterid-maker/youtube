@@ -326,6 +326,11 @@ def validate_viral_retention(part_spec: dict) -> tuple[bool, list[str]]:
             if cta in low_blob:
                 errors.append(f"Forbidden generic CTA '{cta}' detected in {field_name}; use a specific viewer question instead.")
 
+    # Require a specific viewer comment_trigger question (no generic CTAs)
+    ct = str(part_spec.get("comment_trigger", "")).strip()
+    if not ct or "?" not in ct:
+        errors.append("Missing specific viewer question in 'comment_trigger' (e.g. 'Would you open the door or log off?').")
+
     desc = str(part_spec.get("description", "")).strip()
     if desc:
         hashtags = re.findall(r"#[A-Za-z0-9_]+", desc)
@@ -922,7 +927,7 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: ActiveCap,DejaVu Sans,82,&H00FFFFFF,&H004DE1FF,&H000A0A10,&H80000000,-1,0,0,0,100,100,1,0,1,8,3,2,55,55,480,1
-Style: CommentPrompt,DejaVu Sans,54,&H004DE1FF,&H00FFFFFF,&H000A0A10,&HC0000000,-1,0,0,0,100,100,0,0,1,6,2,8,70,70,220,1
+Style: CommentPrompt,DejaVu Sans,54,&H004DE1FF,&H00FFFFFF,&H000A0A10,&HC0000000,-1,0,0,0,100,100,0,0,1,6,2,8,70,70,255,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -932,9 +937,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     i = 0
     while i < len(words):
         rem = len(words) - i
-        n = min(4 if rem >= 4 else rem, 3)
-        if rem == 4 and sum(len(w[0]) for w in words[i:i + 4]) <= 22:
+        if rem >= 4 and sum(len(w[0]) for w in words[i:i + 4]) <= 20 and rem != 5:
             n = 4
+        else:
+            n = min(rem, 3)
         ch = words[i:i + n]
         for k, (w, _, _) in enumerate(ch[:-1]):
             if re.search(r"[.,!?]$", w):
