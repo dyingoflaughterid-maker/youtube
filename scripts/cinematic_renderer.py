@@ -969,13 +969,13 @@ def write_word_by_word_ass(
 ScriptType: v4.00+
 PlayResX: 1080
 PlayResY: 1920
-WrapStyle: 2
+WrapStyle: 0
 ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: ActiveCap,DejaVu Sans,74,&H00FFFFFF,&H004DE1FF,&H000A0A10,&H80000000,-1,0,0,0,100,100,1,0,1,8,3,2,60,210,520,1
-Style: CommentPrompt,DejaVu Sans,48,&H004DE1FF,&H00FFFFFF,&H000A0A10,&HC0000000,-1,0,0,0,100,100,0,0,1,6,2,8,60,210,345,1
+Style: ActiveCap,DejaVu Sans,66,&H00FFFFFF,&H004DE1FF,&H000A0A10,&H80000000,-1,0,0,0,100,100,1,0,1,7,3,2,60,210,520,1
+Style: CommentPrompt,DejaVu Sans,42,&H004DE1FF,&H00FFFFFF,&H000A0A10,&HC0000000,-1,0,0,0,100,100,0,0,1,5,2,8,60,210,345,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
