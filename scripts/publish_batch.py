@@ -252,15 +252,26 @@ def audit_anti_repetition(videos: list[dict], used_hooks: dict) -> list[str]:
     return errors
 
 
+ALLOWED_TITLE_FORMULAS = (
+    "rule_warning",     # Never Enter Door 99 in Roblox... Part X/8 #Shorts
+    "absurd_contrast",  # The Roblox Ghost Who Refused to Work Overtime Part X/8 #Shorts
+    "survival",         # I Survived 5 Minutes in a Cursed Pizza Shop Part X/8 #Shorts
+    "mystery",          # Why Nobody Logs Into Server #404 Part X/8 #Shorts
+)
+
+
 def audit_viral_retention(videos: list[dict], compilations: list[dict] = None) -> list[str]:
-    """Enforce 0-3s hook keyword, no intros/CTAs, unique titles, 3-5 hashtags, and recurring characters.json cast."""
+    """Enforce 0-3s hook, title formula rotation (4 formulas across 7 stories), no CTAs, 3-5 hashtags & recurring cast."""
     errors = []
     seen_titles = set()
     char_aliases = _load_character_aliases()
+    story_formulas: dict[int, str] = {}
 
     for v in videos:
         fname = v.get("file", "<unknown>")
+        snum = v.get("story_number")
         title = str(v.get("title", "")).strip()
+        title_formula = str(v.get("title_formula", "")).strip().lower()
         desc = str(v.get("description", "")).strip()
         opening_line = str(v.get("opening_line", "")).strip()
         hook_kw = str(v.get("hook_keyword", "")).strip().lower()
@@ -273,6 +284,15 @@ def audit_viral_retention(videos: list[dict], compilations: list[dict] = None) -
         elif norm_t in seen_titles:
             errors.append(f"{fname}: duplicate title '{title}'")
         seen_titles.add(norm_t)
+
+        # Title formula validation (must rotate 4 distinct viral formulas across the 7 stories)
+        if not title_formula or title_formula not in ALLOWED_TITLE_FORMULAS:
+            errors.append(f"{fname}: invalid or missing title_formula '{title_formula}' (expected one of {ALLOWED_TITLE_FORMULAS})")
+        elif snum is not None:
+            prev_f = story_formulas.get(int(snum))
+            if prev_f and prev_f != title_formula:
+                errors.append(f"{fname}: inconsistent title_formula '{title_formula}' within story #{snum} (expected '{prev_f}')")
+            story_formulas[int(snum)] = title_formula
 
         # Tight 3-5 hashtags in description
         hashtags = re.findall(r"#[A-Za-z0-9_]+", desc)
@@ -310,6 +330,23 @@ def audit_viral_retention(videos: list[dict], compilations: list[dict] = None) -
             if not isinstance(cast_list, list) or not any(str(c).strip().lower() in char_aliases for c in cast_list):
                 errors.append(
                     f"{fname}: missing valid recurring_cast entry from characters.json (Bloop/Noob, Mort/Ghost, or Inspector Brix/Detective)"
+                )
+
+    # Batch-level Title Formula Rotation across all 7 stories: all 4 formulas used, max 2 per formula, no consecutive repeats
+    if len(story_formulas) == 7:
+        ordered_snums = sorted(story_formulas.keys())
+        used_set = set(story_formulas.values())
+        missing = sorted(set(ALLOWED_TITLE_FORMULAS) - used_set)
+        if missing:
+            errors.append(f"Title Formula Rotation requires all 4 formulas across 7 stories; missing: {missing}")
+        counts = {f: list(story_formulas.values()).count(f) for f in used_set}
+        overused = {f: c for f, c in counts.items() if c > 2}
+        if overused:
+            errors.append(f"Title Formula Rotation limits each formula to <=2 stories per 7-story batch; overused: {overused}")
+        for prev_s, cur_s in zip(ordered_snums, ordered_snums[1:]):
+            if story_formulas[prev_s] == story_formulas[cur_s]:
+                errors.append(
+                    f"Consecutive stories #{prev_s} and #{cur_s} repeat title_formula '{story_formulas[cur_s]}'; rotate across all 4 formulas."
                 )
 
     # Audit Full Story compilation metadata if present
@@ -361,6 +398,7 @@ def main():
     ap.add_argument("--no-push", action="store_true")
     ap.add_argument("--use-staging", action="store_true")
     ap.add_argument("--skip-stitch", action="store_true", help="Skip auto-stitching 16:9 Full Story compilations")
+    ap.add_argument("--skip-cleanup", action="store_true", help="Skip auto-cleanup of GitHub Releases older than 30 days")
     ap.add_argument("--skip-strict-check", action="store_true", help="Skip media ffprobe/silence scan (monetization, viral & copyright audits STILL run)")
     ap.add_argument("--batch-dir", default=None)
     args = ap.parse_args()
@@ -405,12 +443,12 @@ def main():
         raise SystemExit(1)
     print("ANTI-REPETITION & DIVERSITY AUDIT PASSED (unique hooks, distinct settings, rotated voices).", flush=True)
 
-    # GUARDRAIL 3 (MANDATORY): Viral Retention, Recurring Cast & No-CTA Pre-Publish Audit
+    # GUARDRAIL 3 (MANDATORY): Viral Retention, Title Formula Rotation, Recurring Cast & No-CTA Pre-Publish Audit
     ret_errs = audit_viral_retention(videos, compilations=compilations)
     if ret_errs:
         print("VIRAL RETENTION GUARDRAIL ABORT:", json.dumps(ret_errs[:20], indent=2))
         raise SystemExit(1)
-    print("VIRAL RETENTION & RECURRING CAST AUDIT PASSED (0-3s hooks, characters.json cast, no CTAs, 3-5 hashtags).", flush=True)
+    print("VIRAL RETENTION, TITLE ROTATION & RECURRING CAST AUDIT PASSED (4 formulas rotated, 0-3s hooks, characters.json cast, no CTAs, 3-5 hashtags).", flush=True)
 
     # STRICT MEDIA QUALITY CHECK (56 Shorts + 7 Full Story 16:9 Compilations)
     if not args.dry_run and not args.skip_strict_check:
@@ -455,6 +493,13 @@ def main():
             subprocess.run(["git", "add", "used_hooks.json"], cwd=ROOT, check=True)
             subprocess.run(["git", "commit", "-m", f"Update used_hooks.json for {batch_id}"], cwd=ROOT, check=True)
             subprocess.run(["git", "push", "origin", "main"], cwd=ROOT, check=True)
+
+    # AUTO-CLEANUP: Delete old batch GitHub Releases (>30 days old with all queue.json items sent=true)
+    if not args.dry_run and not args.skip_cleanup:
+        cleanup_script = ROOT / "scripts" / "cleanup_old_releases.py"
+        if cleanup_script.exists():
+            print("RUNNING AUTO-CLEANUP OF OLD GITHUB RELEASES (>30 DAYS, SENT=TRUE)...", flush=True)
+            subprocess.run([sys.executable, str(cleanup_script)], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":

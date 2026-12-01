@@ -265,10 +265,16 @@ CORE_STORY_KEYWORDS = (
     "mall", "subway", "carnival", "school", "camp", "shadow", "grinner", "laugh",
     "ghost", "detective", "bloop", "mort", "brix",
 )
+ALLOWED_TITLE_FORMULAS = (
+    "rule_warning",      # e.g., Never Enter Door 99 in Roblox... Part X/8 #Shorts
+    "absurd_contrast",   # e.g., The Roblox Ghost Who Refused to Work Overtime Part X/8 #Shorts
+    "survival",          # e.g., I Survived 5 Minutes in a Cursed Pizza Shop Part X/8 #Shorts
+    "mystery",           # e.g., Why Nobody Logs Into Server #404 Part X/8 #Shorts
+)
 
 
 def validate_viral_retention(part_spec: dict) -> tuple[bool, list[str]]:
-    """Enforce 0-3s mid-action hook, recurring cast (characters.json), hidden easter egg, no generic CTAs, and 3-5 hashtags."""
+    """Enforce 0-3s hook, recurring cast, hidden easter egg, title formula, no generic CTAs, and 3-5 hashtags."""
     errors = []
     lines = part_spec.get("lines", [])
     if not lines:
@@ -301,6 +307,11 @@ def validate_viral_retention(part_spec: dict) -> tuple[bool, list[str]]:
         egg = str(sc.get("background_easter_egg", "")).strip()
         if egg and _easter_egg_mentioned_in_vo(egg, spoken_all):
             errors.append(f"Scene {idx + 1} background_easter_egg must stay hidden (never spoken aloud in VO): '{egg}'")
+
+    # Title formula validation (must be one of the 4 rotating viral title formulas)
+    t_formula = str(part_spec.get("title_formula", "")).strip().lower()
+    if t_formula and t_formula not in ALLOWED_TITLE_FORMULAS:
+        errors.append(f"Invalid title_formula '{t_formula}'; must be one of {ALLOWED_TITLE_FORMULAS}")
 
     # Forbid generic CTAs across all text surfaces
     surfaces = [
@@ -1670,7 +1681,8 @@ def smoke_test_spec():
     return {
         "part": 3,
         "total_parts": 8,
-        "title": "Never Work the 3 AM Roblox Pizza Shift! (Part 3/8) #Shorts",
+        "title_formula": "rule_warning",
+        "title": "Never Work the 3 AM Roblox Pizza Shift! Part 3/8 #Shorts",
         "description": "Bloop thought the midnight Roblox pizza shift was easy money until Mort the ghost clocked in and the oven started laughing. Would you open the freezer door or log off? #RobloxHorror #RobloxStories #Shorts",
         "hook_style": "mid_action_panic",
         "hook_keyword": "pizza shift",
