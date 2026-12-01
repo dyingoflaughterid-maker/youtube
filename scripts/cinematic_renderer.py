@@ -50,6 +50,15 @@ STYLE_ANCHOR = (
 TARGET_W, TARGET_H = 1080, 1920
 TARGET_FPS = 30
 AUDIO_SR = 48000
+# Strict YouTube Shorts UI Safe-Zone Bounding Box on 1080x1920:
+#   - Avoids top 12% (0..230px: search/camera/status icons)
+#   - Avoids bottom 25% (1440..1920px: title/description/audio bar)
+#   - Avoids right 18% (886..1080px: like/comment/share/remix buttons)
+SAFE_LEFT = 56
+SAFE_RIGHT = 880
+SAFE_TOP = 240
+SAFE_BOTTOM = 1440
+SAFE_W = SAFE_RIGHT - SAFE_LEFT  # 824 px
 ROYALTY_FREE_DIR = (ROOT / "assets" / "audio" / "royalty_free").resolve()
 LICENSE_MANIFEST_PATH = ROYALTY_FREE_DIR / "LICENSE_MANIFEST.json"
 USED_HOOKS_PATH = ROOT / "used_hooks.json"
@@ -271,10 +280,23 @@ ALLOWED_TITLE_FORMULAS = (
     "survival",          # e.g., I Survived 5 Minutes in a Cursed Pizza Shop Part X/8 #Shorts
     "mystery",           # e.g., Why Nobody Logs Into Server #404 Part X/8 #Shorts
 )
+TRENDING_ROBLOX_PARODIES = (
+    "doors",
+    "brookhaven",
+    "work_at_a_pizza_place",
+    "dress_to_impress",
+    "adopt_me",
+    "murder_mystery_2",
+    "piggy",
+    "blox_fruits",
+    "natural_disaster_survival",
+    "tower_of_hell",
+)
+ALLOWED_GAME_WORLD_THEMES = TRENDING_ROBLOX_PARODIES + ("original_cursed_server",)
 
 
 def validate_viral_retention(part_spec: dict) -> tuple[bool, list[str]]:
-    """Enforce 0-3s hook, recurring cast, hidden easter egg, title formula, no generic CTAs, and 3-5 hashtags."""
+    """Enforce 0-3s hook, Frame-1 text hook, mini-payoff (Parts 1-7), duo cast, parody theme, title formula, no CTAs & 3-5 hashtags."""
     errors = []
     lines = part_spec.get("lines", [])
     if not lines:
@@ -313,12 +335,31 @@ def validate_viral_retention(part_spec: dict) -> tuple[bool, list[str]]:
     if t_formula and t_formula not in ALLOWED_TITLE_FORMULAS:
         errors.append(f"Invalid title_formula '{t_formula}'; must be one of {ALLOWED_TITLE_FORMULAS}")
 
+    # Trending Roblox game parody / world theme check
+    gw_theme = str(part_spec.get("game_world_theme", "")).strip().lower()
+    if gw_theme and gw_theme not in ALLOWED_GAME_WORLD_THEMES:
+        errors.append(f"Invalid game_world_theme '{gw_theme}'; expected one of {ALLOWED_GAME_WORLD_THEMES}")
+
+    # Frame-1 bold text hook (first 1.5s) must be punchy 3-5 words (strictly 2-6 words max)
+    f1_hook = str(part_spec.get("frame1_hook_text", "")).strip()
+    if f1_hook:
+        f1_words = f1_hook.split()
+        if not (2 <= len(f1_words) <= 6):
+            errors.append(f"frame1_hook_text must be a punchy 3-5 word hook (2-6 words max), got {len(f1_words)} words: '{f1_hook}'")
+
+    # Mini payoff before cliffhanger (required on Parts 1-7 so viewers feel rewarded before every cliffhanger!)
+    part_num = part_spec.get("part")
+    if part_num is not None and 1 <= int(part_num) <= 7:
+        if not str(part_spec.get("mini_payoff", "")).strip():
+            errors.append(f"Part {part_num}/8 must define a genuine 'mini_payoff' delivered before the final cliffhanger (no hollow clickbait).")
+
     # Forbid generic CTAs across all text surfaces
     surfaces = [
         ("lines", " ".join(lines)),
         ("title", str(part_spec.get("title", ""))),
         ("description", str(part_spec.get("description", ""))),
         ("comment_trigger", str(part_spec.get("comment_trigger", ""))),
+        ("frame1_hook_text", f1_hook),
     ]
     for field_name, blob in surfaces:
         low_blob = blob.lower()
@@ -628,10 +669,10 @@ def render_local_cinematic_plate(scene_spec: dict, cast_colors: dict, out_png: P
         fd.ellipse([fx - 380, fy - 110, fx + 380, fy + 110], fill=(*_lerp_rgb(glow, (180, 195, 235), 0.6), 44))
     fog = fog.filter(ImageFilter.GaussianBlur(radius=38))
 
-    # Subtle hidden visual easter egg prop in background (never mentioned in VO)
+    # Subtle hidden visual easter egg prop in background (never mentioned in VO; framed inside left 82% safe zone)
     egg_text = str(scene_spec.get("background_easter_egg", "")).lower()
     if egg_text:
-        ex0, ey0 = int(SW * 0.78), horizon - 330
+        ex0, ey0 = int(SW * 0.66), horizon - 330
         if "pizza" in egg_text:
             # Tiny glowing pepperoni pizza slice floating/propped in far background
             bd.polygon([(ex0, ey0 + 130), (ex0 + 95, ey0 + 10), (ex0 + 150, ey0 + 115)], fill=(248, 198, 68, 235), outline=(42, 22, 12, 255))
@@ -645,14 +686,14 @@ def render_local_cinematic_plate(scene_spec: dict, cast_colors: dict, out_png: P
             bd.text((ex0 + 100, ey0 + 44), "NO NOOBS", font=egg_font, fill=(20, 16, 14, 255), anchor="mm")
             bd.text((ex0 + 100, ey0 + 92), "PAST 3AM", font=egg_font, fill=(180, 24, 28, 255), anchor="mm")
 
-    # Layer 2: Grounded Midground Action (Monster + Characters standing on floor with contact shadows)
+    # Layer 2: Grounded Midground Action (Monster + Characters framed inside Shorts center safe zone)
     mid = Image.new("RGBA", (SW, SH), (0, 0, 0, 0))
     md = ImageDraw.Draw(mid)
-    ground_y = int(SH * 0.77)
+    ground_y = int(SH * 0.69)
 
     if scene_spec.get("show_monster"):
-        mcx = int(SW * scene_spec.get("monster_x", 0.62))
-        ms = scene_spec.get("monster_scale", 1.25)
+        mcx = int(SW * min(0.66, float(scene_spec.get("monster_x", 0.58))))
+        ms = scene_spec.get("monster_scale", 1.20)
         # Towering supernatural blocky horror entity
         md.ellipse([mcx - int(220 * ms), ground_y - 40, mcx + int(220 * ms), ground_y + 45], fill=(0, 0, 0, 185))
         bw, bh = int(280 * ms), int(520 * ms)
@@ -680,17 +721,18 @@ def render_local_cinematic_plate(scene_spec: dict, cast_colors: dict, out_png: P
             md.line([(tx, my + 4), (tx, my + int(hs * 0.26))], fill=(18, 6, 12, 255), width=6)
 
     chars = scene_spec.get("characters", ["Hero"])
-    positions = [0.50] if len(chars) == 1 else ([0.34, 0.68] if len(chars) == 2 else [0.24, 0.52, 0.78])
+    # Safe-zone horizontal anchors (strictly <= 68% x so faces NEVER enter the right 18% YouTube UI column!)
+    positions = [0.43] if len(chars) == 1 else ([0.29, 0.57] if len(chars) == 2 else [0.22, 0.44, 0.65])
     if scene_spec.get("show_monster") and len(chars) == 1:
-        positions = [0.34]
+        positions = [0.30]
     for idx, cname in enumerate(chars[:3]):
         cx = int(SW * positions[idx])
-        sc = scene_spec.get("char_scale", 1.35 if len(chars) == 1 else 1.15)
+        sc = scene_spec.get("char_scale", 1.30 if len(chars) == 1 else 1.12)
         expr = scene_spec.get("expression", "terror" if mood == "horror" else "goofy")
         pose = scene_spec.get("pose", "panic" if mood == "horror" else "laugh")
         tag = scene_spec.get("tag_values", {}).get(cname)
         tcol = (255, 42, 78) if mood == "horror" else ((255, 214, 72) if mood == "climax" else (90, 215, 255))
-        _draw_volumetric_blocky_char(md, cx, ground_y + idx * 32, sc, cast_colors.get(cname, {}), expr, pose, tag=tag, tag_col=tcol)
+        _draw_volumetric_blocky_char(md, cx, ground_y + idx * 24, sc, cast_colors.get(cname, {}), expr, pose, tag=tag, tag_col=tcol)
 
     # Layer 3: Subtle Foreground Framing Silhouettes + Soft Vignette + Film Grain
     fg = Image.new("RGBA", (SW, SH), (0, 0, 0, 0))
@@ -847,9 +889,9 @@ def generate_voiceover(lines: list[str], out_wav: Path, voice_cfg: dict, cues: l
         "-of", "default=noprint_wrappers=1:nokey=1", str(out_wav)
     ], text=True).strip())
 
-    # Keep punchy 30-50s pacing (never pad scripts just to hit 58s!)
-    if dur < 29.0 or dur > 50.5:
-        target = 32.0 if dur < 29.0 else 48.0
+    # Support BOTH 22-30s high-energy micro-parts AND 30-50s tight story parts (never pad/stretch!)
+    if dur < 21.0 or dur > 50.5:
+        target = 23.5 if dur < 21.0 else 48.0
         tempo = max(0.86, min(1.22, dur / target))
         paced = out_wav.with_suffix(".paced.wav")
         subprocess.run([
@@ -916,7 +958,13 @@ def write_word_by_word_ass(
     comment_trigger: str = "",
     total_dur: float = 40.0,
 ):
-    """Build centered 2-4 word active yellow/white ASS subtitles + final 3.5s viewer comment-trigger question."""
+    """Build strict Shorts safe-zone 2-4 word active ASS subtitles + final 3.5s viewer comment-trigger.
+
+    Strict Safe-Zone Margins (1080x1920):
+      - MarginL=60, MarginR=210 -> x in [60, 870] (avoids right 18% like/comment/share buttons!)
+      - ActiveCap MarginV=520 (bottom-aligned) -> y <= 1400 (avoids bottom 25% title/description!)
+      - CommentPrompt MarginV=345 (top-aligned) -> y >= 345 (avoids top 12% icons + PART X/8 badge!)
+    """
     header = """[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -926,8 +974,8 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: ActiveCap,DejaVu Sans,82,&H00FFFFFF,&H004DE1FF,&H000A0A10,&H80000000,-1,0,0,0,100,100,1,0,1,8,3,2,55,55,480,1
-Style: CommentPrompt,DejaVu Sans,54,&H004DE1FF,&H00FFFFFF,&H000A0A10,&HC0000000,-1,0,0,0,100,100,0,0,1,6,2,8,70,70,255,1
+Style: ActiveCap,DejaVu Sans,74,&H00FFFFFF,&H004DE1FF,&H000A0A10,&H80000000,-1,0,0,0,100,100,1,0,1,8,3,2,60,210,520,1
+Style: CommentPrompt,DejaVu Sans,48,&H004DE1FF,&H00FFFFFF,&H000A0A10,&HC0000000,-1,0,0,0,100,100,0,0,1,6,2,8,60,210,345,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -1219,6 +1267,88 @@ def render_part_badge_png(label: str, out_png: Path):
     final.save(str(out_png), "PNG")
 
 
+def derive_frame1_hook_text(part_spec: dict) -> str:
+    """Return a punchy 3-5 word Frame-1 hook text (explicit or cleanly derived from title)."""
+    explicit = str(part_spec.get("frame1_hook_text", "")).strip()
+    if explicit:
+        return explicit
+    raw = str(part_spec.get("title", "Never open Door 99...")).strip()
+    raw = re.sub(r"\(?Part\s*\d+/\d+[^)]*\)?", "", raw, flags=re.I)
+    raw = re.sub(r"#[A-Za-z0-9_]+", "", raw).strip(" -!:")
+    words = raw.split()[:5]
+    return " ".join(words) if len(words) >= 2 else "Worst Roblox shift ever"
+
+
+def render_frame1_hook_png(hook_text: str, out_png: Path, max_w: int = 800):
+    """Render a high-contrast bold 3-5 word Frame-1 text hook PNG strictly inside the Shorts safe zone."""
+    text = (hook_text or "WORST ROBLOX SHIFT EVER").strip().upper()
+    scale = 2
+    max_w_s = max_w * scale
+    pad_x, pad_y = 28 * scale, 22 * scale
+
+    # Auto-fit bold font size so text wraps cleanly to <=2 crisp lines strictly inside max_w
+    chosen_font = None
+    chosen_lines = [text]
+    for fs in (58, 52, 46, 40):
+        fnt = ImageFont.truetype(FONT_BOLD, fs * scale)
+        tmp = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
+        td = ImageDraw.Draw(tmp)
+        words = text.split()
+        lines, cur = [], ""
+        for w in words:
+            cand = f"{cur} {w}".strip()
+            bb = td.textbbox((0, 0), cand, font=fnt, stroke_width=6 * scale)
+            if (bb[2] - bb[0]) <= (max_w_s - pad_x * 2) or not cur:
+                cur = cand
+            else:
+                lines.append(cur)
+                cur = w
+        if cur:
+            lines.append(cur)
+        if len(lines) <= 2:
+            chosen_font, chosen_lines = fnt, lines
+            break
+    if chosen_font is None:
+        chosen_font = ImageFont.truetype(FONT_BOLD, 38 * scale)
+
+    tmp = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
+    td = ImageDraw.Draw(tmp)
+    line_boxes = [td.textbbox((0, 0), ln, font=chosen_font, stroke_width=6 * scale) for ln in chosen_lines]
+    line_hs = [b[3] - b[1] for b in line_boxes]
+    line_ws = [b[2] - b[0] for b in line_boxes]
+    gap = 12 * scale
+    box_w = min(max_w_s, max(line_ws) + pad_x * 2 + 12 * scale)
+    box_h = sum(line_hs) + gap * max(0, len(chosen_lines) - 1) + pad_y * 2 + 12 * scale
+
+    im = Image.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    # High-contrast dark backdrop card with vibrant yellow accent bar for instant mute-scroll legibility
+    d.rounded_rectangle([4 * scale, 6 * scale, box_w - 2 * scale, box_h - 2 * scale], radius=24 * scale, fill=(0, 0, 0, 145))
+    d.rounded_rectangle(
+        [2 * scale, 2 * scale, box_w - 6 * scale, box_h - 8 * scale],
+        radius=22 * scale,
+        fill=(14, 12, 24, 218),
+        outline=(255, 225, 77, 255),
+        width=4 * scale,
+    )
+    y_cur = pad_y + 4 * scale
+    for idx, (ln, lh) in enumerate(zip(chosen_lines, line_hs)):
+        col = (255, 225, 77, 255) if idx == 0 else (255, 255, 255, 255)
+        d.text(
+            (box_w // 2, y_cur + lh // 2),
+            ln,
+            font=chosen_font,
+            fill=col,
+            anchor="mm",
+            stroke_width=6 * scale,
+            stroke_fill=(8, 8, 14, 255),
+        )
+        y_cur += lh + gap
+
+    final = im.resize((box_w // scale, box_h // scale), Image.Resampling.LANCZOS)
+    final.save(str(out_png), "PNG")
+
+
 def select_cover_scene_index(scene_specs: list[dict]) -> int:
     """Pick the single most expressive, high-contrast scared or funny scene plate for Frame 1 cover shot."""
     if not scene_specs:
@@ -1252,7 +1382,7 @@ def compute_twist_timestamp_and_focus(
     explicit_twist: float = None,
     explicit_focus: str = None,
 ) -> tuple[float, tuple[float, float]]:
-    """Compute exact climax/comedic twist timestamp and punch-zoom target (character reaction or hidden Easter egg)."""
+    """Compute exact climax/comedic twist timestamp and safe-zone punch-zoom target (character reaction or Easter egg)."""
     n_scenes = max(1, len(scene_specs))
     base_d = (total_dur + (n_scenes - 1) * xfade_d) / n_scenes
 
@@ -1276,12 +1406,12 @@ def compute_twist_timestamp_and_focus(
     # Clamp cleanly so horror buildup plays first AND >=1.4s remains after the 0.8s freeze-frame
     twist_ts = max(min(total_dur * 0.48, total_dur - 2.6), min(total_dur - 2.2, twist_ts))
 
-    # Focus punch-zoom onto hidden Easter egg if requested (or present on twist scene), else onto character reaction face
+    # Safe-zone focal targets (strictly inside left 82% & middle 63% vertical safe zone!)
     twist_scene = scene_specs[min(twist_idx, n_scenes - 1)]
     if explicit_focus == "easter_egg" or (explicit_focus is None and twist_scene.get("twist_focus") == "easter_egg"):
-        focus_xy = (0.78, 0.56)
+        focus_xy = (0.68, 0.50)
     else:
-        focus_xy = (0.50, 0.44)
+        focus_xy = (0.44, 0.44)
     return round(twist_ts, 3), focus_xy
 
 
@@ -1339,16 +1469,17 @@ def compose_cinematic_video(
     total_dur: float,
     out_mp4: Path,
     part_badge_label: str = "PART 1/8",
+    frame1_hook_text: str = "",
     explicit_punchline_beat: float = None,
     explicit_twist_ts: float = None,
     twist_focus: str = None,
 ):
-    """Compose 1080x1920 @ 30fps Short with:
+    """Compose 1080x1920 @ 30fps Short strictly inside YouTube Shorts UI Safe-Zone [56..880] x [240..1440]:
     - 3s visual pattern interrupts per scene + xfade/glitch transitions
     - Auto 0.8s freeze-frame punch-zoom at the twist timestamp + royalty-free record-scratch/impact SFX
-    - Frame-1 Cover Shot (3 frames / 0.1s) prepended for clickable Shorts channel grid thumbnail
+    - Frame-1 Cover Shot (3 frames / 0.1s) + Frame-1 Bold Text Hook (first 1.50s, mute scroll-stopper)
     - Dynamic Audio Mood-Flipping (assets/audio/royalty_free/horror/ -> comedy/ at twist_ts + 0.3s mute beats)
-    - Burned-in PART X/8 top-left pill badge + smooth 0%->100% bottom safe-zone progress bar + ASS captions.
+    - Burned-in PART X/8 pill badge (56, 248) + animated 0%->100% progress bar (56, 1422, 820x10) + safe-zone ASS captions.
     """
     n_scenes = len(scene_pngs)
     xfade_d = 0.30
@@ -1364,6 +1495,7 @@ def compose_cinematic_video(
     twist_ts = round(sf / TARGET_FPS, 3)
 
     cover_idx_scene = select_cover_scene_index(scene_specs)
+    hook_banner_text = (frame1_hook_text or "WORST ROBLOX SHIFT EVER").strip()
 
     with tempfile.TemporaryDirectory(prefix="cine_clips_") as td:
         tdir = Path(td)
@@ -1385,7 +1517,7 @@ def compose_cinematic_video(
             ], check=True)
             clip_paths.append(clip_mp4)
 
-        # Feature 2: Render 3-frame (0.10s) high-contrast Frame-1 Cover Shot for Shorts feed grid
+        # Render 3-frame (0.10s) high-contrast Frame-1 Cover Shot for Shorts feed grid
         cover_mp4 = tdir / "cover_shot.mp4"
         subprocess.run([
             "ffmpeg", "-loglevel", "error", "-y",
@@ -1399,9 +1531,11 @@ def compose_cinematic_video(
             str(cover_mp4),
         ], check=True)
 
-        # Feature 1: Render crisp 2x-supersampled PART X/8 pill badge PNG
+        # Render crisp 2x-supersampled PART X/8 pill badge & Frame-1 Bold Text Hook PNG (strictly inside safe zone!)
         badge_png = tdir / "part_badge.png"
         render_part_badge_png(part_badge_label, badge_png)
+        hook_png = tdir / "frame1_hook.png"
+        render_frame1_hook_png(hook_banner_text, hook_png, max_w=SAFE_W - 24)
 
         # Assemble FFmpeg inputs
         inputs = []
@@ -1409,14 +1543,16 @@ def compose_cinematic_video(
             inputs += ["-i", str(cp)]
         cover_in = len(clip_paths)
         badge_in = cover_in + 1
-        vo_idx = cover_in + 2
-        horror_idx = cover_in + 3
-        comedy_idx = cover_in + 4
-        sfx_idx = cover_in + 5
-        twist_sfx_idx = cover_in + 6
+        hook_in = cover_in + 2
+        vo_idx = cover_in + 3
+        horror_idx = cover_in + 4
+        comedy_idx = cover_in + 5
+        sfx_idx = cover_in + 6
+        twist_sfx_idx = cover_in + 7
         inputs += [
             "-i", str(cover_mp4),
             "-i", str(badge_png),
+            "-i", str(hook_png),
             "-i", str(vo_wav),
             "-stream_loop", "-1", "-i", str(horror_track),
             "-stream_loop", "-1", "-i", str(comedy_track),
@@ -1434,7 +1570,7 @@ def compose_cinematic_video(
             prev = out_lbl
             offset += base_d - xfade_d
 
-        # Feature 4 (Video): Auto 0.80s freeze-frame sharp punch-zoom at twist_ts (exact frame sf, zero drift)
+        # Auto 0.80s freeze-frame sharp punch-zoom at twist_ts (exact frame sf, zero drift)
         fc.append(f"{prev}fps={TARGET_FPS},setpts=PTS-STARTPTS,split=3[vp1][vpf][vp2]")
         fc.append(f"[vp1]trim=start_frame=0:end_frame={sf},setpts=PTS-STARTPTS[v_pre]")
         fc.append(
@@ -1447,23 +1583,34 @@ def compose_cinematic_video(
         fc.append(f"[vp2]trim=start_frame={sf + freeze_frames},setpts=PTS-STARTPTS[v_post]")
         fc.append("[v_pre][v_freeze][v_post]concat=n=3:v=1:a=0[v_twisted]")
 
-        # Feature 2 (Video): Insert 3-frame (0.10s) Cover Shot as Frame 1 (seamless loop, zero black fades)
+        # Insert 3-frame (0.10s) Cover Shot as Frame 1 (seamless loop, zero black fades)
         fc.append(f"[{cover_in}:v]fps={TARGET_FPS},format=yuv420p,setpts=PTS-STARTPTS[v_cov]")
         fc.append("[v_twisted]trim=start_frame=3,setpts=PTS-STARTPTS[v_body]")
         fc.append("[v_cov][v_body]concat=n=2:v=1:a=0[v_with_cov]")
 
-        # Whisper 2-4 word ASS captions + final 3.5s comment_trigger
+        # Whisper 2-4 word ASS captions + final 3.5s comment_trigger (strictly inside safe zone)
         ass_escaped = str(ass_path).replace("\\", "\\\\").replace(":", "\\:")
         fc.append(f"[v_with_cov]ass={ass_escaped}[v_caps]")
 
-        # Feature 1 (Video): Top-left safe-zone PART X/8 pill badge + animated 0%->100% bottom safe-zone progress bar
-        fc.append(f"[v_caps][{badge_in}:v]overlay=x=56:y=135[v_badged]")
-        fc.append(f"color=c=0x0A0A12@0.58:s=968x10:r={TARGET_FPS}:d={total_dur:.3f},format=rgba[pb_bg]")
-        fc.append(f"color=c=0xFFE14D:s=968x10:r={TARGET_FPS}:d={total_dur:.3f},format=rgba[pb_fg]")
-        fc.append(f"[pb_bg][pb_fg]overlay=x='-w+(w*min(t/{total_dur:.3f},1))':y=0:shortest=1[pb_bar]")
-        fc.append("[v_badged][pb_bar]overlay=x=56:y=1620:shortest=1,format=yuv420p[vout]")
+        # Strict YouTube Shorts UI Safe-Zone Overlays (avoid top 12% [<240], bottom 25% [>1440], right 18% [>880]):
+        #   - PART X/8 pill badge: x=56, y=248
+        #   - Frame-1 bold 3-5 word hook banner (0.00s..1.50s): centered inside [56..880], y=345
+        #   - Animated bottom safe-zone progress bar (0%->100%): x=56, y=1422, size=820x10
+        badge_x, badge_y = SAFE_LEFT, SAFE_TOP + 8
+        hook_y = SAFE_TOP + 105
+        pbar_w, pbar_h = SAFE_W - 4, 10
+        pbar_x, pbar_y = SAFE_LEFT, SAFE_BOTTOM - 18
 
-        # Feature 3 & 4 (Audio): Dynamic Horror -> Comedy Mood-Flip at twist_ts + 0.30s mute beats + Twist SFX
+        fc.append(f"[v_caps][{badge_in}:v]overlay=x={badge_x}:y={badge_y}[v_badged]")
+        fc.append(
+            f"[v_badged][{hook_in}:v]overlay=x='{SAFE_LEFT}+({SAFE_W}-w)/2':y={hook_y}:enable='between(t,0,1.50)'[v_hooked]"
+        )
+        fc.append(f"color=c=0x0A0A12@0.58:s={pbar_w}x{pbar_h}:r={TARGET_FPS}:d={total_dur:.3f},format=rgba[pb_bg]")
+        fc.append(f"color=c=0xFFE14D:s={pbar_w}x{pbar_h}:r={TARGET_FPS}:d={total_dur:.3f},format=rgba[pb_fg]")
+        fc.append(f"[pb_bg][pb_fg]overlay=x='-w+(w*min(t/{total_dur:.3f},1))':y=0:shortest=1[pb_bar]")
+        fc.append(f"[v_hooked][pb_bar]overlay=x={pbar_x}:y={pbar_y}:shortest=1,format=yuv420p[vout]")
+
+        # Dynamic Horror -> Comedy Mood-Flip at twist_ts + 0.30s mute beats + Twist SFX
         punchline_beats = compute_punchline_mute_beats(
             scene_specs, total_dur, xfade_d=xfade_d, explicit_beat=explicit_punchline_beat, twist_ts=twist_ts
         )
@@ -1498,9 +1645,11 @@ def compose_cinematic_video(
         ], check=True)
     return {
         "cover_scene_index": cover_idx_scene,
+        "frame1_hook_text": hook_banner_text,
         "twist_timestamp_sec": twist_ts,
         "twist_focus_xy": [fx, fy],
         "part_badge": part_badge_label,
+        "safe_zone_box": {"left": SAFE_LEFT, "right": SAFE_RIGHT, "top": SAFE_TOP, "bottom": SAFE_BOTTOM},
     }
 
 
@@ -1540,9 +1689,9 @@ def validate_video(mp4_path: Path) -> tuple[bool, list[str], dict]:
         if v_mbps < 7.5:
             errors.append(f"Video bitrate {v_mbps:.2f} Mbps below 8-12 Mbps studio target")
 
-    # Punchy retention runtime window: target 30-50s (strictly 28.0..52.0s; never padded to 58s)
-    if dur < 28.0 or dur > 52.0:
-        errors.append(f"Duration {dur:.2f}s outside punchy retention [28.0, 52.0]s window (target 30-50s)")
+    # Supports BOTH 22-30s high-energy micro-parts AND 30-50s standard parts (strictly 20.0..52.0s; never padded!)
+    if dur < 20.0 or dur > 52.0:
+        errors.append(f"Duration {dur:.2f}s outside [20.0, 52.0]s window (22-30s micro-parts or 30-50s tight parts)")
 
     # Zero dead air check (rejects any silence >= 1.2s)
     sil = subprocess.run([
@@ -1595,15 +1744,15 @@ def render_short_with_retries(part_spec: dict, out_mp4: Path, max_retries: int =
     if not hook_ok:
         raise RuntimeError(f"ANTI-REPETITION GUARDRAIL ABORT for {out_mp4.name}: {hook_errs}")
 
-    # Mandatory Viral Retention & Growth Guardrail 3: 0-3s Hook, Recurring Cast, Hidden Easter Egg, No CTAs, 3-5 Hashtags
+    # Mandatory Viral Retention & Growth Guardrail 3
     ret_ok, ret_errs = validate_viral_retention(part_spec)
     if not ret_ok:
         raise RuntimeError(f"VIRAL RETENTION GUARDRAIL ABORT for {out_mp4.name}: {ret_errs}")
 
     clean_lines, cues, word_count = parse_script_lines(part_spec["lines"])
     scenes, chosen_easter_egg = ensure_hidden_easter_egg(part_spec, clean_lines)
-    if not (5 <= len(scenes) <= 6):
-        raise ValueError(f"Expected 5-6 scenes per Short, got {len(scenes)}")
+    if not (4 <= len(scenes) <= 6):
+        raise ValueError(f"Expected 4-6 scenes per Short (4-5 for micro-parts, 5-6 for standard), got {len(scenes)}")
 
     char_seeds, cast_colors, recurring_ids = resolve_cast_from_registry(part_spec)
     voice_cfg = part_spec.get("voice", {})
@@ -1615,6 +1764,7 @@ def render_short_with_retries(part_spec: dict, out_mp4: Path, max_retries: int =
     part_num = int(part_spec.get("part", 1))
     total_parts = int(part_spec.get("total_parts", 8))
     part_badge_label = str(part_spec.get("part_badge", f"PART {part_num}/{total_parts}")).upper()
+    frame1_hook = derive_frame1_hook_text(part_spec)
 
     for attempt in range(1, max_retries + 1):
         t0 = time.time()
@@ -1630,13 +1780,13 @@ def render_short_with_retries(part_spec: dict, out_mp4: Path, max_retries: int =
                     render_local_cinematic_plate(sc, cast_colors, png)
                 scene_pngs.append(png)
 
-            # 2. Expressive Voiceover (1.05x-1.10x + FFmpeg silenceremove zero dead air)
+            # 2. Expressive Voiceover (1.05x-1.10x + FFmpeg silenceremove zero dead air; 22-30s micro or 30-50s standard)
             vo_wav = wdir / "vo.wav"
             provider, vo_dur = generate_voiceover(clean_lines, vo_wav, voice_cfg, cues=cues)
             # Tight 0.12s loop seam so final line loops seamlessly straight back into word 1!
-            total_dur = max(29.0, min(51.0, vo_dur + 0.12))
+            total_dur = max(21.0, min(51.0, vo_dur + 0.12))
 
-            # 3. Whisper Frame-Accurate 2-4 Word Active ASS Captions + Final Comment Trigger
+            # 3. Whisper Frame-Accurate 2-4 Word Safe-Zone ASS Captions + Final Comment Trigger
             words = extract_whisper_words(vo_wav, " ".join(clean_lines), vo_dur)
             ass_path = wdir / "captions.ass"
             write_word_by_word_ass(words, ass_path, comment_trigger=comment_trigger, total_dur=total_dur)
@@ -1648,11 +1798,12 @@ def render_short_with_retries(part_spec: dict, out_mp4: Path, max_retries: int =
             sfx_wav = wdir / "sfx.wav"
             generate_ambient_and_sfx(total_dur, cut_meta, amb_wav, sfx_wav)
 
-            # 5. Compose 1080x1920 @ 30fps, 8-12 Mbps H.264 + AAC with PART X/8 badge, progress bar, Frame-1 cover, mood-flip & 0.8s twist freeze-zoom
+            # 5. Compose 1080x1920 @ 30fps strictly inside YouTube Shorts UI Safe Zone
             compose_meta = compose_cinematic_video(
                 scene_pngs, scenes, vo_wav, horror_track, comedy_track, sfx_wav, twist_sfx_track,
                 ass_path, total_dur, out_mp4,
                 part_badge_label=part_badge_label,
+                frame1_hook_text=frame1_hook,
                 explicit_punchline_beat=explicit_punchline_beat,
                 explicit_twist_ts=explicit_twist_ts,
                 twist_focus=twist_focus,
@@ -1687,9 +1838,14 @@ def smoke_test_spec():
     return {
         "part": 3,
         "total_parts": 8,
+        "pacing_mode": "micro",
+        "game_world_theme": "work_at_a_pizza_place",
         "title_formula": "rule_warning",
+        "frame1_hook_text": "Worst Roblox shift ever",
+        "mini_payoff": "Bloop accidentally defeats the freezer lock with a frozen pepperoni frisbee before the shadow boss arrives.",
+        "shareable_duo_moment": "Bloop panics and accidentally locks Inspector Brix outside the pizzeria freezer while Mort critiques his aim.",
         "title": "Never Work the 3 AM Roblox Pizza Shift! Part 3/8 #Shorts",
-        "description": "Bloop thought the midnight Roblox pizza shift was easy money until Mort the ghost clocked in and the oven started laughing. Would you open the freezer door or log off? #RobloxHorror #RobloxStories #Shorts",
+        "description": "Bloop locks Inspector Brix outside the Work at a Pizza Place freezer while Mort the ghost refuses to work overtime. Would you open the freezer door or log off? #RobloxHorror #RobloxStories #Shorts",
         "hook_style": "mid_action_panic",
         "hook_keyword": "pizza shift",
         "comment_trigger": "Would you open the freezer or log off?",
@@ -1704,18 +1860,17 @@ def smoke_test_spec():
         "voice": {"openai_voice": "onyx", "kokoro_voice": "am_michael:0.55,am_onyx:0.45", "speed": 1.08},
         "lines": [
             "[panicked] you never work a midnight Roblox pizza shift alone!",
-            "[whispering] The oven door slammed shut behind Bloop while Mort the purple ghost sighed and checked his watch.",
-            "[laughing] Thinking it was a glitch, Bloop tossed a frozen pepperoni like a frisbee, slipped on ranch sauce, and slid straight into the freezer!",
-            "[dramatic] Inspector Brix kicked the door open with his magnifying glass right as every kitchen bulb exploded pitch black.",
-            "[screaming] Bloop panicked, jammed a traffic cone onto the shadow monster's head, and sprinted for the back exit, and that's why"
+            "[whispering] Bloop slammed the freezer door to hide, accidentally locking Inspector Brix outside while Mort the purple ghost sighed.",
+            "[laughing] Bloop tossed a frozen pepperoni like a frisbee, smashed the emergency latch, and popped the oven open!",
+            "[dramatic] Every kitchen bulb exploded pitch black as the twelve-foot oven shadow crawled straight out!",
+            "[screaming] Bloop jammed a traffic cone onto its head and bolted for the exit, and that's why"
         ],
         "scenes": [
-            {"mood": "suspense", "motion": "zoom_in", "pattern_interrupt": "punch_zoom", "transition": "fade", "characters": ["Bloop"], "expression": "suspense", "pose": "idle", "visual_prompt": "Bloop peeking cautiously into a dark haunted Roblox pizzeria kitchen at 3 AM", "expression_prompt": "wide suspicious squinting eyes, tense eyebrows", "setting_prompt": "dimly lit voxel pizzeria kitchen with glowing red oven dials"},
-            {"mood": "horror", "motion": "handheld_horror", "pattern_interrupt": "red_flash", "transition": "glitch", "characters": ["Bloop", "Mort"], "show_monster": True, "expression": "terror", "pose": "panic", "background_easter_egg": "a tiny shadowy monster casually holding a slice of pepperoni pizza in the far background", "visual_prompt": "Mort the sarcastic purple ghost checking his watch while a towering shadow looms behind the oven", "expression_prompt": "extreme terror on Bloop, half-lidded unimpressed boredom on Mort", "setting_prompt": "volumetric dark fog kitchen with purple and crimson supernatural rim light"},
-            {"mood": "comedy", "motion": "pan_right", "pattern_interrupt": "freeze_frame", "transition": "fade", "characters": ["Bloop"], "expression": "goofy", "pose": "slip", "visual_prompt": "hilarious mid-air Roblox physics fail slipping on spilled ranch sauce straight into the walk-in freezer", "expression_prompt": "unhinged goofy grin, crossed eyes, tongue sticking out mid-slip", "setting_prompt": "warm flickering pizzeria counter with chaotic comic motion"},
-            {"mood": "suspense", "motion": "handheld_horror", "pattern_interrupt": "camera_shake", "transition": "glitch", "characters": ["Inspector Brix", "Bloop"], "show_monster": True, "monster_x": 0.65, "expression": "terror", "pose": "point", "visual_prompt": "Inspector Brix dramatically kicking the kitchen door open with his glowing magnifying glass as lights explode", "expression_prompt": "intense melodramatic detective glare on Brix, pure panic on Bloop", "setting_prompt": "pitch black pizzeria hallway with flying sparks and swirling mist"},
-            {"mood": "horror", "motion": "zoom_in", "pattern_interrupt": "red_flash", "transition": "glitch", "is_cover_shot": True, "characters": ["Bloop", "Mort"], "show_monster": True, "monster_x": 0.56, "monster_scale": 1.35, "expression": "panic", "pose": "panic", "visual_prompt": "giant grinning shadow monster lunging claws-first toward camera while Mort deadpans beside it", "expression_prompt": "extreme terror, arms flailing wildly", "setting_prompt": "intense crimson supernatural glow through dense fog"},
-            {"mood": "climax", "motion": "zoom_out", "pattern_interrupt": "punch_zoom", "transition": "fade", "is_twist": True, "characters": ["Bloop", "Inspector Brix"], "show_monster": True, "monster_x": 0.66, "expression": "goofy", "pose": "hero", "visual_prompt": "Bloop jamming a bright orange traffic cone onto the giant shadow monster's head in a chaotic cliffhanger", "expression_prompt": "chaotic panicked grin, eyes wide", "setting_prompt": "golden-red dramatic backlight through dusty volumetric haze"},
+            {"mood": "suspense", "motion": "zoom_in", "pattern_interrupt": "punch_zoom", "transition": "fade", "characters": ["Bloop", "Inspector Brix"], "expression": "suspense", "pose": "idle", "visual_prompt": "Bloop peeking cautiously into a dark haunted Roblox Work at a Pizza Place kitchen at 3 AM", "expression_prompt": "wide suspicious squinting eyes, tense eyebrows", "setting_prompt": "dimly lit voxel pizzeria kitchen with glowing red oven dials"},
+            {"mood": "horror", "motion": "handheld_horror", "pattern_interrupt": "red_flash", "transition": "glitch", "characters": ["Bloop", "Mort"], "show_monster": True, "expression": "terror", "pose": "panic", "background_easter_egg": "a tiny shadowy monster casually holding a slice of pepperoni pizza in the far background", "visual_prompt": "Mort the sarcastic purple ghost checking his watch while Bloop accidentally locks Inspector Brix outside the freezer", "expression_prompt": "extreme terror on Bloop, half-lidded unimpressed boredom on Mort", "setting_prompt": "volumetric dark fog kitchen with purple and crimson supernatural rim light"},
+            {"mood": "comedy", "motion": "pan_right", "pattern_interrupt": "freeze_frame", "transition": "fade", "characters": ["Bloop"], "expression": "goofy", "pose": "slip", "visual_prompt": "hilarious mid-air Roblox physics fail tossing a frozen pepperoni frisbee straight into the emergency latch", "expression_prompt": "unhinged goofy grin, crossed eyes, tongue sticking out mid-slip", "setting_prompt": "warm flickering pizzeria counter with chaotic comic motion"},
+            {"mood": "horror", "motion": "zoom_in", "pattern_interrupt": "red_flash", "transition": "glitch", "is_cover_shot": True, "characters": ["Bloop", "Mort"], "show_monster": True, "monster_x": 0.56, "monster_scale": 1.30, "expression": "panic", "pose": "panic", "visual_prompt": "giant grinning shadow monster crawling out of the pizza oven while Mort deadpans beside it", "expression_prompt": "extreme terror, arms flailing wildly", "setting_prompt": "intense crimson supernatural glow through dense fog"},
+            {"mood": "climax", "motion": "zoom_out", "pattern_interrupt": "punch_zoom", "transition": "fade", "is_twist": True, "characters": ["Bloop", "Inspector Brix"], "show_monster": True, "monster_x": 0.62, "expression": "goofy", "pose": "hero", "visual_prompt": "Bloop jamming a bright orange traffic cone onto the giant shadow monster's head in a chaotic cliffhanger", "expression_prompt": "chaotic panicked grin, eyes wide", "setting_prompt": "golden-red dramatic backlight through dusty volumetric haze"},
         ],
     }
 

@@ -52,7 +52,7 @@ def probe_video(mp4_path: Path) -> dict:
     }
 
 
-def validate_compilation(mp4_path: Path, min_duration: float = 180.0, max_duration: float = 540.0) -> tuple[bool, list[str], dict]:
+def validate_compilation(mp4_path: Path, min_duration: float = 150.0, max_duration: float = 540.0) -> tuple[bool, list[str], dict]:
     """Validate a stitched 16:9 Full Story compilation video."""
     errors = []
     if not mp4_path.exists() or mp4_path.stat().st_size < 500_000:

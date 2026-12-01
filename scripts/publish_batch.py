@@ -129,8 +129,8 @@ def validate_video(mp4_path: Path) -> tuple[bool, list[str], dict]:
             errors.append(f"Resolution {vw}x{vh} != 1080x1920")
         if v_mbps < 7.5:
             errors.append(f"Video bitrate {v_mbps:.2f} Mbps below 8-12 Mbps studio target")
-    if dur < 28.0 or dur > 52.0:
-        errors.append(f"Duration {dur:.2f}s outside punchy retention [28.0, 52.0]s window (target 30-50s)")
+    if dur < 20.0 or dur > 52.0:
+        errors.append(f"Duration {dur:.2f}s outside [20.0, 52.0]s window (22-30s micro-parts or 30-50s tight parts)")
     sil = subprocess.run(["ffmpeg", "-i", str(mp4_path), "-af", "silencedetect=noise=-38dB:d=1.2", "-f", "null", "-"], capture_output=True, text=True)
     bad_sil = [float(x) for x in re.findall(r"silence_duration:\s*([0-9.]+)", sil.stderr) if float(x) >= 1.2]
     if bad_sil:
@@ -168,8 +168,8 @@ def validate_compilation_video(mp4_path: Path) -> tuple[bool, list[str], dict]:
         metrics["resolution"] = f"{vw}x{vh}"
         if (vw, vh) != (1920, 1080):
             errors.append(f"Compilation resolution {vw}x{vh} != 1920x1080 (16:9)")
-    if dur < 180.0 or dur > 540.0:
-        errors.append(f"Compilation duration {dur:.2f}s outside expected 3-9 minute range (target 5-7 min)")
+    if dur < 150.0 or dur > 540.0:
+        errors.append(f"Compilation duration {dur:.2f}s outside expected 2.5-9 minute range")
     if size_mb > 98.0:
         errors.append(f"Compilation size {size_mb:.1f} MB exceeds 98 MB staging safety cap")
     return len(errors) == 0, errors, metrics
@@ -258,20 +258,40 @@ ALLOWED_TITLE_FORMULAS = (
     "survival",         # I Survived 5 Minutes in a Cursed Pizza Shop Part X/8 #Shorts
     "mystery",          # Why Nobody Logs Into Server #404 Part X/8 #Shorts
 )
+TRENDING_ROBLOX_PARODIES = (
+    "doors",
+    "brookhaven",
+    "work_at_a_pizza_place",
+    "dress_to_impress",
+    "adopt_me",
+    "murder_mystery_2",
+    "piggy",
+    "blox_fruits",
+    "natural_disaster_survival",
+    "tower_of_hell",
+)
+ALLOWED_GAME_WORLD_THEMES = TRENDING_ROBLOX_PARODIES + ("original_cursed_server",)
 
 
 def audit_viral_retention(videos: list[dict], compilations: list[dict] = None) -> list[str]:
-    """Enforce 0-3s hook, title formula rotation (4 formulas across 7 stories), no CTAs, 3-5 hashtags & recurring cast."""
+    """Enforce 0-3s hook, Frame-1 text hook, mini-payoffs (Parts 1-7), duo moments, parody rotation, 4-formula title rotation, no CTAs & 3-5 hashtags."""
     errors = []
     seen_titles = set()
     char_aliases = _load_character_aliases()
     story_formulas: dict[int, str] = {}
+    story_worlds: dict[int, str] = {}
+    story_duo_moments: dict[int, bool] = {}
 
     for v in videos:
         fname = v.get("file", "<unknown>")
         snum = v.get("story_number")
+        part_num = v.get("part")
         title = str(v.get("title", "")).strip()
         title_formula = str(v.get("title_formula", "")).strip().lower()
+        gw_theme = str(v.get("game_world_theme", "")).strip().lower()
+        f1_hook = str(v.get("frame1_hook_text", "")).strip()
+        mini_payoff = str(v.get("mini_payoff", "")).strip()
+        duo_moment = str(v.get("shareable_duo_moment", "")).strip()
         desc = str(v.get("description", "")).strip()
         opening_line = str(v.get("opening_line", "")).strip()
         hook_kw = str(v.get("hook_keyword", "")).strip().lower()
@@ -294,6 +314,32 @@ def audit_viral_retention(videos: list[dict], compilations: list[dict] = None) -
                 errors.append(f"{fname}: inconsistent title_formula '{title_formula}' within story #{snum} (expected '{prev_f}')")
             story_formulas[int(snum)] = title_formula
 
+        # Trending Roblox game parody / original cursed server theme validation
+        if not gw_theme or gw_theme not in ALLOWED_GAME_WORLD_THEMES:
+            errors.append(f"{fname}: invalid or missing game_world_theme '{gw_theme}' (expected trending Roblox parody or 'original_cursed_server')")
+        elif snum is not None:
+            prev_w = story_worlds.get(int(snum))
+            if prev_w and prev_w != gw_theme:
+                errors.append(f"{fname}: inconsistent game_world_theme '{gw_theme}' within story #{snum} (expected '{prev_w}')")
+            story_worlds[int(snum)] = gw_theme
+
+        # Track shareable duo moments per story
+        if snum is not None:
+            if duo_moment:
+                story_duo_moments[int(snum)] = True
+            else:
+                story_duo_moments.setdefault(int(snum), False)
+
+        # Frame-1 bold text hook (first 1.5s): punchy 3-5 words (strictly 2-6 words max)
+        if f1_hook:
+            f1_words = f1_hook.split()
+            if not (2 <= len(f1_words) <= 6):
+                errors.append(f"{fname}: frame1_hook_text must be 3-5 words (2-6 words max), got {len(f1_words)}: '{f1_hook}'")
+
+        # Mini payoff required before every cliffhanger on Parts 1-7 (no hollow clickbait)
+        if part_num is not None and 1 <= int(part_num) <= 7 and not mini_payoff:
+            errors.append(f"{fname}: Part {part_num}/8 missing required 'mini_payoff' delivered before the final cliffhanger")
+
         # Tight 3-5 hashtags in description
         hashtags = re.findall(r"#[A-Za-z0-9_]+", desc)
         if not (3 <= len(hashtags) <= 5):
@@ -305,6 +351,7 @@ def audit_viral_retention(videos: list[dict], compilations: list[dict] = None) -
             ("description", desc),
             ("opening_line", opening_line),
             ("comment_trigger", comment_trigger),
+            ("frame1_hook_text", f1_hook),
         ):
             low_blob = blob.lower()
             for cta in FORBIDDEN_GENERIC_CTAS:
@@ -352,6 +399,23 @@ def audit_viral_retention(videos: list[dict], compilations: list[dict] = None) -
                 errors.append(
                     f"Consecutive stories #{prev_s} and #{cur_s} repeat title_formula '{story_formulas[cur_s]}'; rotate across all 4 formulas."
                 )
+
+    # Batch-level Trending Roblox Game Parody Rotation across 7 stories:
+    # >=4 distinct trending Roblox parodies (zero duplicate parodies) + >=1 original cursed-server story
+    if len(story_worlds) == 7:
+        parody_list = [w for w in story_worlds.values() if w in TRENDING_ROBLOX_PARODIES]
+        orig_count = sum(1 for w in story_worlds.values() if w == "original_cursed_server")
+        if len(parody_list) != len(set(parody_list)):
+            errors.append(f"Trending Roblox Game Parody Rotation forbids repeating the same parody world in one batch: {story_worlds}")
+        if len(set(parody_list)) < 4:
+            errors.append(f"Batch must include at least 4 distinct trending Roblox game parodies (Doors, Brookhaven, Pizza Place, DTI, Adopt Me, etc.), got {len(set(parody_list))}: {story_worlds}")
+        if orig_count < 1:
+            errors.append(f"Batch must include at least 1 'original_cursed_server' story alongside trending game parodies, got: {story_worlds}")
+
+    # Every story must include relatable share-worthy 2-player / friend-group Roblox duo moments
+    missing_duo = [s for s, has_duo in sorted(story_duo_moments.items()) if not has_duo]
+    if missing_duo:
+        errors.append(f"Stories missing 'shareable_duo_moment' (relatable 2-player/friend-group comedy): {missing_duo}")
 
     # Audit Full Story compilation metadata if present
     for c in (compilations or []):

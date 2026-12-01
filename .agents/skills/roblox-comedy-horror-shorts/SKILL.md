@@ -1,11 +1,11 @@
 ---
 name: roblox-comedy-horror-shorts
-description: "Cinematic, retention-optimized Comedy-Horror Roblox YouTube Shorts + auto-stitched 16:9 Full Story pipeline. Enforces Monetization Guardrails (used_hooks.json + 100% CC0 royalty_free/{horror,comedy,sfx}/ audio), Viral Retention Rules (0-3s mid-action hooks, silenceremove 1.05x-1.10x, 30-50s runtime, seamless loops, comment triggers, 2-4 word active captions, 3-5 hashtags), AND all Automated Growth & Polish Features: burned-in PART X/8 pill badge + animated bottom progress bar, Frame-1 cover shot (3 frames/0.1s), dynamic horror->comedy audio mood-flipping, 0.8s auto-freeze-frame punch-zoom + record-scratch/impact SFX on the twist, 4-formula Title Formula Rotation across 7 stories, auto-cleanup of GitHub Releases >30 days old (confirmed sent=true), recurring characters.json cast (Bloop, Mort, Inspector Brix), 3s pattern interrupts + 0.3s pre-punchline mute beat, hidden visual easter eggs, and auto-stitched 16:9 Full Story compilations."
+description: "Cinematic, algorithm-optimized Comedy-Horror Roblox YouTube Shorts + auto-stitched 16:9 Full Story pipeline. Enforces Monetization Guardrails (used_hooks.json + 100% CC0 royalty_free/{horror,comedy,sfx}/ audio), Viral Retention Rules (0-3s hooks, silenceremove 1.05x-1.10x, 22-30s micro-parts & 30-50s tight parts, seamless loops, comment triggers, 2-4 word captions, 3-5 hashtags), AND Algorithm Growth Features: Share-Worthy Duo Moments, Frame-1 Bold Text Hook (0-1.5s), Strict YouTube Shorts UI Safe-Zone Framing (avoiding top 12%, bottom 25%, right 18%), Mini Payoffs Before Every Cliffhanger (Parts 1-7), Trending Roblox Game Parody Rotation (Doors, Brookhaven, Pizza Place, Dress to Impress, Adopt Me + original cursed servers), burned-in PART X/8 badge + progress bar, Frame-1 cover shot, horror->comedy mood-flip, 0.8s twist freeze-zoom + SFX, 4-formula title rotation, recurring characters.json cast, 3s pattern interrupts, hidden easter eggs, auto-stitched 16:9 Full Stories, and >30d release cleanup."
 ---
 
-# `roblox-comedy-horror-shorts` — Cinematic Viral Retention, Growth & Monetization Skill
+# `roblox-comedy-horror-shorts` — Algorithm-Optimized Viral Retention, Growth & Monetization Skill
 
-This skill defines the mandatory studio-quality, **YouTube Monetization Guardrails**, **Viral Retention Rules**, and **Automated Growth & Visual Polish Features** for every Comedy-Horror Roblox YouTube Short and auto-stitched Full Story compilation rendered in `dyingoflaughterid-maker/youtube` (including every `/sunday-batch` run). **Never violate these rules.**
+This skill defines the mandatory studio-quality, **YouTube Monetization Guardrails**, **Algorithm Growth Features**, and **Viral Retention Rules** for every Comedy-Horror Roblox YouTube Short and auto-stitched Full Story compilation rendered in `dyingoflaughterid-maker/youtube` (including every `/sunday-batch` run). **Never violate these rules.**
 
 ---
 
@@ -23,57 +23,50 @@ This skill defines the mandatory studio-quality, **YouTube Monetization Guardrai
 
 ---
 
-## MANDATORY AUTOMATED GROWTH & VISUAL POLISH FEATURES
+## MANDATORY ALGORITHM-FOCUSED GROWTH FEATURES
 
-### 1. Burned-In `"PART X/8"` Pill Badge & Animated Bottom Progress Bar (FFmpeg)
-- **Top-Left Safe-Zone Pill Badge (`x=56, y=135`):** `render_part_badge_png()` renders a crisp 2×-supersampled dark rounded pill with a bright `#FFE14D` border, crimson dot, and bold white **`PART X/8`** text (e.g., `PART 3/8`) overlaid on every Short via FFmpeg.
-- **Bottom Safe-Zone Animated Progress Bar (`x=56, y=1620`, `968×10px`):** Pure FFmpeg animated yellow progress bar (`#FFE14D` over a translucent dark track) that fills smoothly from **0% to 100%** over the exact duration of the Short without obstructing captions or mobile chrome.
+### 1. Share-Worthy Duo Moments (Write for Shares)
+- Every story MUST include relatable 2-player / friend-group Roblox comedy moments (`shareable_duo_moment` declared in metadata) — e.g., the friend who always dies first in *Doors*, steals the loot/flashlight mid-chase, or panics and locks everyone else outside — pairing our recurring `characters.json` cast (**Bloop**, **Mort**, **Inspector Brix**) with friend-group beats viewers naturally share with gaming friends.
 
-### 2. Frame-1 "Cover" Shot for the Shorts Feed (`0.10s` / 3 Frames)
-- `select_cover_scene_index()` picks the single most expressive, high-contrast scared or funny scene plate (or any scene marked `"is_cover_shot": true`).
-- FFmpeg renders a `1.06x` punched-in, contrast-boosted **3-frame (`0.10s` @ 30fps)** cover shot and prepends it as **Frame 1 (`t = 0.00s`)** so YouTube's auto-selected Shorts grid thumbnail looks like a custom high-CTR clickable cover while dropping straight into mid-action on Frame 3.
+### 2. 22–30 Second "Micro-Parts" for High-Energy Beats
+- Stop forcing every Short to be 45–55 seconds! Allow high-energy action, jumpscare, or comedy-twist parts (`pacing_mode: "micro"`, 4–5 fast scenes) to run a razor-tight **22–30 seconds** (`20.0–52.0s` strict validator window; `generate_voiceover()` never pads or stretches a brisk `22–30s` micro-part!) so completion and replay rates stay above 90%. Standard story parts remain tightly paced at `30–50s` (`<120` spoken words).
 
-### 3. Dynamic Audio Mood-Flipping (`horror/` → `comedy/` at Exact Twist Timestamp)
-- FFmpeg splits the background score at the exact `twist_ts` frame (`is_twist: true` or final comedy/climax beat):
-  - **`0.00s → twist_ts`:** Plays a verified CC0 tense low horror drone from `assets/audio/royalty_free/horror/` (`-18 dB`) with **0.30-second music mute beats** right before jumpscares and right before `twist_ts`.
-  - **`twist_ts → end`:** Cuts **instantly** (`concat=n=2:v=0:a=1`) to a verified CC0 upbeat/goofy comedy track from `assets/audio/royalty_free/comedy/` (`-17 dB`) the exact second the twist hits.
+### 3. Frame-1 Bold Text Hook (First 1.5 Seconds)
+- `render_frame1_hook_png()` renders a bold, high-contrast **3–5 word hook banner** (`frame1_hook_text`, e.g., `"Never open Door 99..."` or `"Worst Roblox shift ever"`) overlaid on **Frame 1 for `0.00s–1.50s`** strictly inside the safe zone (`x ∈ [56, 880], y = 345`) so viewers scrolling on mute stop immediately before narration finishes its first sentence.
 
-### 4. Auto-Freeze-Frame Zoom on the Twist (`0.80s` Freeze-Zoom + Royalty-Free Twist SFX)
-- At exact frame `sf` (`twist_ts`), FFmpeg holds a **0.80-second (`24`-frame) freeze-frame** with a sharp **punch-zoom (`1.08x → 1.30x`)** onto the character's reaction face (or onto the hidden Easter egg when `twist_focus: "easter_egg"`), with dramatic contrast/saturation pop and zero caption/audio sync drift.
-- Simultaneously layers a verified CC0 **record-scratch or comedic impact SFX** from `assets/audio/royalty_free/sfx/` (`record_scratch.mp3`, `vine_boom_impact.mp3`, `cartoon_boing_bonk.mp3`) at `twist_ts` (`-7 dB`).
+### 4. Strict YouTube Shorts UI Safe-Zone Framing (FFmpeg)
+- Enforce a strict safe-zone bounding box on `1080×1920`: **`x ∈ [56, 880]` (`SAFE_W = 824px`) × `y ∈ [240, 1440]`** — avoiding the **top 12%** (`0..230px` search/camera icons), **bottom 25%** (`1440..1920px` title/description), and **right 18%** (`886..1080px` like/comment/share buttons):
+  - **`PART X/8` Pill Badge:** `x = 56, y = 248`
+  - **Frame-1 Bold Hook Text (`0–1.5s`):** centered inside `[56..880]`, `y = 345`, `max_w = 800px`
+  - **Burned-In Active Captions (`ActiveCap`):** `MarginL = 60, MarginR = 210` (`x ∈ [60, 870]`), `MarginV = 520` (`y_bottom <= 1400`)
+  - **Final `3.5s` `CommentPrompt`:** `MarginL = 60, MarginR = 210`, `MarginV = 345`
+  - **Animated Bottom Progress Bar (`0% → 100%`):** `x = 56, y = 1422`, `820×10px`
+  - **Character Faces & Twist Punch-Zoom Focal Points:** framed inside `x <= 68%`, `ground_y = 69%` so faces never sit behind UI chrome.
 
-### 5. Title Formula Rotation (4 Distinct Viral Formulas Across 7 Stories)
-- Every weekly 7-story batch MUST rotate across all **4 viral title formulas** (declared via `title_formula` on every Short, enforced automatically by `scripts/publish_batch.py` — all 4 formulas used, max 2 stories per formula, and never repeating the same formula on consecutive stories):
-  1. **`rule_warning` (Rule/Warning):** e.g., `Never Enter Door 99 in Roblox... Part X/8 #Shorts`
-  2. **`absurd_contrast` (Absurd Contrast):** e.g., `The Roblox Ghost Who Refused to Work Overtime Part X/8 #Shorts`
-  3. **`survival` (Survival):** e.g., `I Survived 5 Minutes in a Cursed Pizza Shop Part X/8 #Shorts`
-  4. **`mystery` (Mystery):** e.g., `Why Nobody Logs Into Server #404 Part X/8 #Shorts`
+### 5. Mini Payoffs Before Every Cliffhanger (Satisfaction Signals)
+- Never write hollow clickbait. In **Parts 1–7**, every Short MUST deliver one genuine mini comedic payoff or reveal (`mini_payoff` strictly required by `validate_viral_retention()` and `audit_viral_retention()`) *before* dropping the final cliffhanger so viewers feel rewarded and keep bingeing the series.
 
-### 6. Auto-Cleanup of Old GitHub Releases (`scripts/cleanup_old_releases.py`)
-- At the end of every `/sunday-batch` publish run, `scripts/cleanup_old_releases.py` runs `gh release list` and `gh release delete <tag> --yes` to automatically delete any `batch-*` GitHub Releases **older than 30 days** ONLY AFTER confirming all of their items in `queue.json` are already marked `sent: true` — keeping repository storage clean with zero risk of breaking queued Make.com dispatches.
-
-### 7. Recurring Character Cast (`characters.json`), 3s Pattern Interrupts, Hidden Easter Eggs & 16:9 Full Stories
-- **Recurring Cast (`characters.json`):** Anchor every Short with >=1 recurring character (**Bloop**, **Mort**, **Inspector Brix**) while rotating 7 distinct Roblox settings and fresh side characters.
-- **3-Second Visual Pattern Interrupts & 0.3s Pre-Punchline Beat:** Never let a static shot or slow zoom run >3–4s uninterrupted (`punch_zoom`, `camera_shake`, `red_flash`, `freeze_frame` every ~3.2s) + `0.30s` music mute right before scares/twists.
-- **Hidden Unmentioned Visual Easter Eggs:** Inject >=1 absurd `background_easter_egg` per Short (NEVER spoken in VO).
-- **Auto-Stitched 16:9 Full Story Compilations:** `scripts/stitch_full_stories.py` stitches Parts 1–8 into a 5–7 minute `1920×1080` blurred-bg `story_XXX_full.mp4`, uploaded to the exact same GitHub Release `batch-XXX` and appended to `queue.json` scheduled 1 day after Part 8 (zero changes to GitHub Actions or Make.com).
+### 6. Trending Roblox Game Parody Rotation (`game_world_theme`)
+- Across the 7 stories in every weekly `/sunday-batch`, rotate recognizable high-search Roblox game worlds and parodies (`doors`, `brookhaven`, `work_at_a_pizza_place`, `dress_to_impress`, `adopt_me`, `murder_mystery_2`, `piggy`, `blox_fruits`, `natural_disaster_survival`, `tower_of_hell`) alongside original cursed-server stories (`original_cursed_server`):
+  - Enforced automatically in `scripts/publish_batch.py`: **at least 4 distinct trending Roblox game parodies** (zero duplicate parodies in one batch) + **at least 1 original cursed-server story** across every 7-story batch.
 
 ---
 
-## MANDATORY VIRAL RETENTION & LOOP RULES
+## MANDATORY VISUAL POLISH, AUDIO & RETENTION FEATURES
 
-1. **Mid-Action 0–3s Hooks (No Intros):** Strictly forbid title cards, black fade-ins, greetings (`"Hey guys"`, `"Welcome back"`), or slow setups. Speak the core story keyword (`hook_keyword`) within the first 3 seconds (first 9 words).
-2. **Zero Dead Air & Punchy Runtime (`30–50s`):** FFmpeg `silenceremove` + `1.05x–1.10x` narration pace (default `1.08x`). Never pad scripts to hit 58s — stay tightly paced at **30–50 seconds** (`<120` spoken words).
-3. **Delayed Payoff & Seamless Loops:** Escalate creepy mystery through the middle, hold the twist/cliffhanger until the final beat, and end the final line so it loops seamlessly back into Frame 1's opening word (zero black fade-in/out).
-4. **Comment Triggers (No Generic CTAs):** Strictly forbid `"like and subscribe"`, `"follow for part 2"`, `"hit the bell"`, etc. Overlay a specific viewer question (`comment_trigger`) during the final 3.5 seconds.
-5. **Fast, High-Contrast Captions (2–4 Words Max):** Post-trim Whisper alignment → 2–4 word ASS chunks (`82px` bold white `#FFFFFF`, `8px` black outline, active bright yellow `#FFE14D`) centered in the Shorts safe zone.
-6. **Tight Metadata (3–5 Hashtags):** Unique clicky rotated-formula title and tight description with **exactly 3–5 tightly relevant hashtags** per video.
+- **Frame-1 Cover Shot (`0.10s` / 3 Frames):** `select_cover_scene_index()` prepends the peak expressive scared/funny frame (contrast-boosted) as Frame 1 so YouTube's auto-selected Shorts grid cover looks like a custom clickable thumbnail.
+- **Dynamic Audio Mood-Flipping (`horror/` → `comedy/`):** FFmpeg plays a verified CC0 low horror drone from `assets/audio/royalty_free/horror/` (with `0.30s` pre-scare/pre-twist mute beats) up to `twist_ts`, then cuts **instantly** to an upbeat/goofy CC0 comedy track from `assets/audio/royalty_free/comedy/`.
+- **Auto-Freeze-Frame Zoom on the Twist (`0.80s`) + Twist SFX:** At exact frame `sf` (`twist_ts`), FFmpeg holds a `0.80s` (`24`-frame) freeze-frame with sharp `1.08x → 1.30x` punch-zoom onto the safe-zone reaction face or hidden Easter egg + verified CC0 record-scratch/impact SFX from `assets/audio/royalty_free/sfx/`.
+- **4-Formula Title Rotation:** Rotate `rule_warning`, `absurd_contrast`, `survival`, and `mystery` across the 7 stories (all 4 used, max 2 per formula, never consecutive).
+- **Recurring Cast (`characters.json`), 3s Pattern Interrupts & Hidden Easter Eggs:** Anchor every Short with `Bloop`, `Mort`, or `Inspector Brix`; inject FFmpeg pattern interrupts (`punch_zoom`, `camera_shake`, `red_flash`, `freeze_frame`) every `~3.2s`; embed >=1 unmentioned absurd `background_easter_egg`.
+- **0–3s Mid-Action Hooks, Zero Dead Air, Seamless Loops, Comment Triggers & Tight Metadata:** Speak `hook_keyword` in first 3 seconds (no greetings/intros), FFmpeg `silenceremove` at `1.05x–1.10x`, zero black fades for seamless looping, specific viewer `comment_trigger` question (strictly zero generic CTAs), 2–4 word active yellow/white captions, and 3–5 hashtags.
+- **Auto-Stitched 16:9 Full Stories & Auto-Cleanup of Old Releases:** `scripts/stitch_full_stories.py` stitches Parts 1–8 into `1920×1080` blurred-bg `story_XXX_full.mp4` uploaded to the same GitHub Release and queued 1 day after Part 8 (zero changes to GitHub Actions or Make.com). `scripts/cleanup_old_releases.py` deletes `batch-*` releases `>30` days old once all `queue.json` items are `sent: true`.
 
 ---
 
 ## Technical Render & Validation Standards
-- **Scene Prompts (5–6 fast cuts per Short):** Movie-grade 9:16 3D Roblox anchor verbatim + `characters.json` recurring seeds + exaggerated facial acting + hidden `background_easter_egg`:
+- **Scene Prompts (4–6 fast cuts per Short):** Movie-grade 9:16 3D Roblox anchor verbatim + `characters.json` recurring seeds + exaggerated facial acting + hidden `background_easter_egg`:
   > `Cinematic 3D render, highly detailed blocky Roblox character, expressive animated faces, rich voxel textures, hand-held camera perspective, film-grain horror aesthetic, dramatic volumetric lighting, vibrant supernatural glows, 1080x1920, 9:16 vertical, hyper-detailed environment.`
 - **Voice Chain:** ElevenLabs (`ELEVENLABS_API_KEY`) → OpenAI `tts-1-hd` (`OPENAI_API_KEY`, `1.08x`) → Kokoro-82M neural blends (`1.08x`, modulated by acting cues).
-- **FFmpeg Shorts Output:** `1080×1920 @ 30fps`, H.264 High Profile **`8–12 Mbps`**, AAC `192k @ 48 kHz`, Frame-1 Cover Shot (3 frames), 3s pattern interrupts, 0.8s twist freeze-zoom, `PART X/8` pill badge + animated bottom progress bar, dynamic `horror/` → `comedy/` mood-flip + `sfx/` twist hit + `alimiter`.
-- **Strict Local Validation + Auto-Retry (up to 3×):** Verifies Shorts (`1080×1920 @ 30fps`, `>= 7.5 Mbps`, `28–52s`, zero dead air `>= 1.2s`, zero black/frozen frames), Compilations (`1920×1080`, `<= 98 MB`), CC0 `audio_sources`, unique hooks (`used_hooks.json`), 4-formula title rotation, recurring `characters.json` cast, hidden easter egg, zero generic CTAs, and 3–5 hashtags.
+- **FFmpeg Shorts Output:** `1080×1920 @ 30fps`, H.264 High Profile **`8–12 Mbps`**, AAC `192k @ 48 kHz`, strict safe-zone overlays (`PART X/8` badge, Frame-1 bold hook `0–1.5s`, `2–4` word ASS captions, animated bottom progress bar), Frame-1 Cover Shot, 3s pattern interrupts, 0.8s twist freeze-zoom, dynamic `horror/` → `comedy/` mood-flip + `sfx/` twist hit + `alimiter`.
+- **Strict Local Validation + Auto-Retry (up to 3×):** Verifies Shorts (`1080×1920 @ 30fps`, `>= 7.5 Mbps`, **`20.0–52.0s`** covering `22–30s` micro-parts & `30–50s` tight parts, zero dead air `>= 1.2s`, zero black/frozen frames), Compilations (`1920×1080`, `>= 150s`, `<= 98 MB`), CC0 `audio_sources`, unique hooks, 4-formula title rotation, trending Roblox parody rotation, `mini_payoff` (Parts 1–7), `shareable_duo_moment`, `characters.json` cast, hidden easter egg, zero generic CTAs, and 3–5 hashtags.
