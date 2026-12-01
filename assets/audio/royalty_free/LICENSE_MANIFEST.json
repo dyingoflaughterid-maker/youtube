@@ -1,4 +1,47 @@
 {
   "policy": "Only CC0 1.0 Universal / Public Domain audio files stored in assets/audio/royalty_free/ or locally synthesized procedural:// tracks are permitted.",
-  "verified_files": {}
+  "verified_files": {
+    "horror/tense_sub_drone.mp3": {
+      "license": "CC0-1.0",
+      "source": "scripts/generate_royalty_free_audio.py (original local synthesis)",
+      "copyright_safe": true,
+      "description": "Tense low horror sub-drone with heartbeat pulse for buildup"
+    },
+    "horror/creepy_musicbox_drone.mp3": {
+      "license": "CC0-1.0",
+      "source": "scripts/generate_royalty_free_audio.py (original local synthesis)",
+      "copyright_safe": true,
+      "description": "Creepy dark drone with detuned haunted music-box notes"
+    },
+    "comedy/goofy_pizzicato_bounce.mp3": {
+      "license": "CC0-1.0",
+      "source": "scripts/generate_royalty_free_audio.py (original local synthesis)",
+      "copyright_safe": true,
+      "description": "Upbeat goofy staccato pizzicato + marimba comedy twist track"
+    },
+    "comedy/chaotic_cartoon_chase.mp3": {
+      "license": "CC0-1.0",
+      "source": "scripts/generate_royalty_free_audio.py (original local synthesis)",
+      "copyright_safe": true,
+      "description": "Fast playful tuba oompah + quirky xylophone comedy track"
+    },
+    "sfx/record_scratch.mp3": {
+      "license": "CC0-1.0",
+      "source": "scripts/generate_royalty_free_audio.py (original local synthesis)",
+      "copyright_safe": true,
+      "description": "Classic vinyl DJ record-scratch halt SFX for twist freeze-frame"
+    },
+    "sfx/vine_boom_impact.mp3": {
+      "license": "CC0-1.0",
+      "source": "scripts/generate_royalty_free_audio.py (original local synthesis)",
+      "copyright_safe": true,
+      "description": "Dramatic comedic bass drop + pop impact SFX"
+    },
+    "sfx/cartoon_boing_bonk.mp3": {
+      "license": "CC0-1.0",
+      "source": "scripts/generate_royalty_free_audio.py (original local synthesis)",
+      "copyright_safe": true,
+      "description": "Goofy cartoon spring boing + hollow bonk SFX"
+    }
+  }
 }

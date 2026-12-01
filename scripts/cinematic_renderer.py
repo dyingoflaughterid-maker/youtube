@@ -1132,8 +1132,150 @@ def build_scene_vf_chain(spec: dict, cdur: float, frames: int, idx: int) -> tupl
     return vf_parts, interrupts
 
 
-def compute_punchline_mute_beats(scene_specs: list[dict], total_dur: float, xfade_d: float = 0.30, explicit_beat: float = None) -> list[float]:
-    """Identify timestamps right before major jumpscares & final comedy punchline for a 0.30s music mute beat."""
+def list_verified_royalty_free_tracks(category: str) -> list[Path]:
+    """Return sorted list of CC0-verified audio tracks inside assets/audio/royalty_free/<category>/."""
+    cat_dir = ROYALTY_FREE_DIR / category
+    if not cat_dir.exists() or not LICENSE_MANIFEST_PATH.exists():
+        return []
+    manifest_files = json.loads(LICENSE_MANIFEST_PATH.read_text(encoding="utf-8")).get("verified_files", {})
+    tracks = []
+    for fp in sorted(cat_dir.iterdir()):
+        if not fp.is_file() or fp.suffix.lower() not in (".mp3", ".wav", ".ogg", ".flac", ".m4a"):
+            continue
+        rel = str(fp.resolve().relative_to(ROYALTY_FREE_DIR))
+        if rel in manifest_files:
+            tracks.append(fp)
+    return tracks
+
+
+def pick_verified_royalty_free_track(category: str, seed: int = 0, preferred: str = None) -> Path:
+    """Pick a verified CC0 audio file from assets/audio/royalty_free/<category>/ (rotates deterministically)."""
+    tracks = list_verified_royalty_free_tracks(category)
+    if not tracks:
+        raise RuntimeError(
+            f"No verified CC0 audio tracks found in assets/audio/royalty_free/{category}/! "
+            f"Run scripts/generate_royalty_free_audio.py to populate verified CC0 assets."
+        )
+    if preferred:
+        pref_name = Path(preferred).name.lower()
+        for fp in tracks:
+            if fp.name.lower() == pref_name or preferred.lower() in fp.name.lower():
+                return fp
+    return tracks[abs(seed) % len(tracks)]
+
+
+def render_part_badge_png(label: str, out_png: Path):
+    """Render a crisp 2x-supersampled high-contrast rounded pill badge (e.g. 'PART 3/8') for top-left safe zone."""
+    text = (label or "PART 1/8").strip().upper()
+    scale = 2
+    font = ImageFont.truetype(FONT_BOLD, 34 * scale)
+    tmp = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
+    td = ImageDraw.Draw(tmp)
+    bb = td.textbbox((0, 0), text, font=font)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+
+    pad_x, pad_y = 26 * scale, 16 * scale
+    dot_r = 9 * scale
+    dot_gap = 16 * scale
+    w = pad_x * 2 + dot_r * 2 + dot_gap + tw + 12 * scale
+    h = th + pad_y * 2 + 12 * scale
+
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    # Soft drop shadow
+    d.rounded_rectangle([6 * scale, 8 * scale, w - 2 * scale, h - 2 * scale], radius=h // 2, fill=(0, 0, 0, 130))
+    # High-contrast dark pill with bright yellow accent border
+    d.rounded_rectangle(
+        [2 * scale, 2 * scale, w - 6 * scale, h - 8 * scale],
+        radius=(h - 10 * scale) // 2,
+        fill=(12, 12, 22, 228),
+        outline=(255, 225, 77, 255),
+        width=4 * scale,
+    )
+    cy = (h - 6 * scale) // 2
+    dot_cx = pad_x + dot_r + 2 * scale
+    d.ellipse([dot_cx - dot_r, cy - dot_r, dot_cx + dot_r, cy + dot_r], fill=(255, 58, 92, 255))
+    tx = dot_cx + dot_r + dot_gap
+    d.text((tx, cy), text, font=font, fill=(255, 255, 255, 255), anchor="lm")
+
+    final = im.resize((w // scale, h // scale), Image.Resampling.LANCZOS)
+    final.save(str(out_png), "PNG")
+
+
+def select_cover_scene_index(scene_specs: list[dict]) -> int:
+    """Pick the single most expressive, high-contrast scared or funny scene plate for Frame 1 cover shot."""
+    if not scene_specs:
+        return 0
+    for idx, sc in enumerate(scene_specs):
+        if sc.get("is_cover_shot"):
+            return idx
+    best_idx, best_score = 0, -1
+    for idx, sc in enumerate(scene_specs):
+        score = 0
+        if sc.get("expression") in ("terror", "panic", "goofy"):
+            score += 4
+        if sc.get("show_monster"):
+            score += 3
+        if sc.get("mood") in ("climax", "horror", "comedy"):
+            score += 2
+        if sc.get("transition") == "glitch":
+            score += 2
+        if sc.get("background_easter_egg"):
+            score += 1
+        if score > best_score:
+            best_score = score
+            best_idx = idx
+    return best_idx
+
+
+def compute_twist_timestamp_and_focus(
+    scene_specs: list[dict],
+    total_dur: float,
+    xfade_d: float = 0.30,
+    explicit_twist: float = None,
+    explicit_focus: str = None,
+) -> tuple[float, tuple[float, float]]:
+    """Compute exact climax/comedic twist timestamp and punch-zoom target (character reaction or hidden Easter egg)."""
+    n_scenes = max(1, len(scene_specs))
+    base_d = (total_dur + (n_scenes - 1) * xfade_d) / n_scenes
+
+    twist_idx = None
+    for i, sc in enumerate(scene_specs):
+        if sc.get("is_twist"):
+            twist_idx = i
+    if twist_idx is None:
+        # Prefer the last comedy/climax scene cut after the buildup
+        for i in range(n_scenes - 1, 0, -1):
+            if scene_specs[i].get("mood") in ("climax", "comedy"):
+                twist_idx = i
+                break
+    if twist_idx is None:
+        twist_idx = max(1, n_scenes - 1)
+
+    if explicit_twist is not None:
+        twist_ts = float(explicit_twist)
+    else:
+        twist_ts = twist_idx * (base_d - xfade_d)
+    # Clamp cleanly so horror buildup plays first AND >=1.4s remains after the 0.8s freeze-frame
+    twist_ts = max(min(total_dur * 0.48, total_dur - 2.6), min(total_dur - 2.2, twist_ts))
+
+    # Focus punch-zoom onto hidden Easter egg if requested (or present on twist scene), else onto character reaction face
+    twist_scene = scene_specs[min(twist_idx, n_scenes - 1)]
+    if explicit_focus == "easter_egg" or (explicit_focus is None and twist_scene.get("twist_focus") == "easter_egg"):
+        focus_xy = (0.78, 0.56)
+    else:
+        focus_xy = (0.50, 0.44)
+    return round(twist_ts, 3), focus_xy
+
+
+def compute_punchline_mute_beats(
+    scene_specs: list[dict],
+    total_dur: float,
+    xfade_d: float = 0.30,
+    explicit_beat: float = None,
+    twist_ts: float = None,
+) -> list[float]:
+    """Identify timestamps right before major jumpscares & comedic twist for a 0.30s music mute beat."""
     n_scenes = max(1, len(scene_specs))
     base_d = (total_dur + (n_scenes - 1) * xfade_d) / n_scenes
     raw_beats = []
@@ -1141,6 +1283,8 @@ def compute_punchline_mute_beats(scene_specs: list[dict], total_dur: float, xfad
         sc = scene_specs[i]
         if sc.get("transition") == "glitch" or sc.get("mood") == "horror" or sc.get("punchline_beat"):
             raw_beats.append(i * (base_d - xfade_d))
+    if twist_ts is not None:
+        raw_beats.append(float(twist_ts))
     # Always place a 0.30s music-drop beat right before the delayed final 2-3s comedy twist/cliffhanger!
     final_beat = float(explicit_beat) if explicit_beat is not None else max(2.5, total_dur - 2.6)
     raw_beats.append(final_beat)
@@ -1155,33 +1299,54 @@ def compute_punchline_mute_beats(scene_specs: list[dict], total_dur: float, xfad
     return beats
 
 
-def build_ambient_duck_filter(punchline_beats: list[float], mute_sec: float = 0.30) -> str:
+def build_ambient_duck_filter(punchline_beats: list[float], mute_sec: float = 0.30, base_vol: str = "-18dB") -> str:
     """Build FFmpeg filter expression that mutes background music for 0.30s right before scares/punchlines."""
     if not punchline_beats:
-        return "volume=-18dB"
+        return f"volume={base_vol}"
     expr = "+".join(
         f"between(t,{max(0.0, ts - mute_sec):.3f},{ts:.3f})"
         for ts in punchline_beats
     )
-    return f"volume=-18dB,volume=0:enable='{expr}'"
+    return f"volume={base_vol},volume=0:enable='{expr}'"
 
 
 def compose_cinematic_video(
     scene_pngs: list[Path],
     scene_specs: list[dict],
     vo_wav: Path,
-    amb_wav: Path,
+    horror_track: Path,
+    comedy_track: Path,
     sfx_wav: Path,
+    twist_sfx_track: Path,
     ass_path: Path,
     total_dur: float,
     out_mp4: Path,
+    part_badge_label: str = "PART 1/8",
     explicit_punchline_beat: float = None,
+    explicit_twist_ts: float = None,
+    twist_focus: str = None,
 ):
-    """Build 2x-supersampled 30fps clips with 3s visual pattern interrupts, 0.3s music mute beats, xfade, ASS & audio mix."""
+    """Compose 1080x1920 @ 30fps Short with:
+    - 3s visual pattern interrupts per scene + xfade/glitch transitions
+    - Auto 0.8s freeze-frame punch-zoom at the twist timestamp + royalty-free record-scratch/impact SFX
+    - Frame-1 Cover Shot (3 frames / 0.1s) prepended for clickable Shorts channel grid thumbnail
+    - Dynamic Audio Mood-Flipping (assets/audio/royalty_free/horror/ -> comedy/ at twist_ts + 0.3s mute beats)
+    - Burned-in PART X/8 top-left pill badge + smooth 0%->100% bottom safe-zone progress bar + ASS captions.
+    """
     n_scenes = len(scene_pngs)
     xfade_d = 0.30
-    # Compute exact scene durations so summed duration minus (n-1)*xfade_d == total_dur
     base_d = (total_dur + (n_scenes - 1) * xfade_d) / n_scenes
+
+    twist_ts_raw, (fx, fy) = compute_twist_timestamp_and_focus(
+        scene_specs, total_dur, xfade_d=xfade_d, explicit_twist=explicit_twist_ts, explicit_focus=twist_focus
+    )
+    # Lock twist onto an exact frame boundary so 0.80s freeze-frame, audio mood-flip & twist SFX hit in lockstep
+    freeze_frames = int(round(0.80 * TARGET_FPS))  # 24 frames = 0.80s
+    total_frames = int(round(total_dur * TARGET_FPS))
+    sf = max(30, min(total_frames - freeze_frames - 18, int(round(twist_ts_raw * TARGET_FPS))))
+    twist_ts = round(sf / TARGET_FPS, 3)
+
+    cover_idx_scene = select_cover_scene_index(scene_specs)
 
     with tempfile.TemporaryDirectory(prefix="cine_clips_") as td:
         tdir = Path(td)
@@ -1203,14 +1368,44 @@ def compose_cinematic_video(
             ], check=True)
             clip_paths.append(clip_mp4)
 
-        # Build chained xfade graph + Whisper ASS subtitle burn + 0.3s pre-punchline music mute + clean dB audio mix
+        # Feature 2: Render 3-frame (0.10s) high-contrast Frame-1 Cover Shot for Shorts feed grid
+        cover_mp4 = tdir / "cover_shot.mp4"
+        subprocess.run([
+            "ffmpeg", "-loglevel", "error", "-y",
+            "-loop", "1", "-i", str(scene_pngs[cover_idx_scene]),
+            "-vf", (
+                f"scale={int(TARGET_W * 1.06)}:{int(TARGET_H * 1.06)}:flags=lanczos,"
+                f"crop={TARGET_W}:{TARGET_H},eq=contrast=1.10:saturation=1.14:brightness=0.02,format=yuv420p"
+            ),
+            "-frames:v", "3", "-r", str(TARGET_FPS),
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "15", "-pix_fmt", "yuv420p",
+            str(cover_mp4),
+        ], check=True)
+
+        # Feature 1: Render crisp 2x-supersampled PART X/8 pill badge PNG
+        badge_png = tdir / "part_badge.png"
+        render_part_badge_png(part_badge_label, badge_png)
+
+        # Assemble FFmpeg inputs
         inputs = []
         for cp in clip_paths:
             inputs += ["-i", str(cp)]
-        vo_idx = len(clip_paths)
-        amb_idx = vo_idx + 1
-        sfx_idx = vo_idx + 2
-        inputs += ["-i", str(vo_wav), "-i", str(amb_wav), "-i", str(sfx_wav)]
+        cover_in = len(clip_paths)
+        badge_in = cover_in + 1
+        vo_idx = cover_in + 2
+        horror_idx = cover_in + 3
+        comedy_idx = cover_in + 4
+        sfx_idx = cover_in + 5
+        twist_sfx_idx = cover_in + 6
+        inputs += [
+            "-i", str(cover_mp4),
+            "-i", str(badge_png),
+            "-i", str(vo_wav),
+            "-stream_loop", "-1", "-i", str(horror_track),
+            "-stream_loop", "-1", "-i", str(comedy_track),
+            "-i", str(sfx_wav),
+            "-i", str(twist_sfx_track),
+        ]
 
         fc = []
         prev = "[0:v]"
@@ -1222,18 +1417,52 @@ def compose_cinematic_video(
             prev = out_lbl
             offset += base_d - xfade_d
 
-        # Seamless loop: ZERO black fade-in and ZERO black fade-out (Frame 1 starts mid-action, last frame loops straight back)
-        ass_escaped = str(ass_path).replace("\\", "\\\\").replace(":", "\\:")
-        fc.append(f"{prev}ass={ass_escaped}[vout]")
+        # Feature 4 (Video): Auto 0.80s freeze-frame sharp punch-zoom at twist_ts (exact frame sf, zero drift)
+        fc.append(f"{prev}fps={TARGET_FPS},setpts=PTS-STARTPTS,split=3[vp1][vpf][vp2]")
+        fc.append(f"[vp1]trim=start_frame=0:end_frame={sf},setpts=PTS-STARTPTS[v_pre]")
+        fc.append(
+            f"[vpf]trim=start_frame={sf}:end_frame={sf + 1},setpts=PTS-STARTPTS,"
+            f"scale={TARGET_W * 2}:{TARGET_H * 2}:flags=lanczos,"
+            f"zoompan=z='min(1.30,1.08+0.011*on)':x='iw*{fx:.2f}-(iw/zoom/2)':y='ih*{fy:.2f}-(ih/zoom/2)':"
+            f"d={freeze_frames}:s={TARGET_W}x{TARGET_H}:fps={TARGET_FPS},"
+            f"eq=contrast=1.18:saturation=1.24,format=yuv420p,setpts=PTS-STARTPTS[v_freeze]"
+        )
+        fc.append(f"[vp2]trim=start_frame={sf + freeze_frames},setpts=PTS-STARTPTS[v_post]")
+        fc.append("[v_pre][v_freeze][v_post]concat=n=3:v=1:a=0[v_twisted]")
 
-        # Clean anti-clipping audio mix: Voice (-6 dB) + Ambient Horror (-18 dB with 0.30s punchline/jumpscare mutes) + SFX (-9 dB)
-        punchline_beats = compute_punchline_mute_beats(scene_specs, total_dur, xfade_d=xfade_d, explicit_beat=explicit_punchline_beat)
-        amb_filter = build_ambient_duck_filter(punchline_beats, mute_sec=0.30)
+        # Feature 2 (Video): Insert 3-frame (0.10s) Cover Shot as Frame 1 (seamless loop, zero black fades)
+        fc.append(f"[{cover_in}:v]fps={TARGET_FPS},format=yuv420p,setpts=PTS-STARTPTS[v_cov]")
+        fc.append("[v_twisted]trim=start_frame=3,setpts=PTS-STARTPTS[v_body]")
+        fc.append("[v_cov][v_body]concat=n=2:v=1:a=0[v_with_cov]")
+
+        # Whisper 2-4 word ASS captions + final 3.5s comment_trigger
+        ass_escaped = str(ass_path).replace("\\", "\\\\").replace(":", "\\:")
+        fc.append(f"[v_with_cov]ass={ass_escaped}[v_caps]")
+
+        # Feature 1 (Video): Top-left safe-zone PART X/8 pill badge + animated 0%->100% bottom safe-zone progress bar
+        fc.append(f"[v_caps][{badge_in}:v]overlay=x=56:y=135[v_badged]")
+        fc.append(f"color=c=0x0A0A12@0.58:s=968x10:r={TARGET_FPS}:d={total_dur:.3f},format=rgba[pb_bg]")
+        fc.append(f"color=c=0xFFE14D:s=968x10:r={TARGET_FPS}:d={total_dur:.3f},format=rgba[pb_fg]")
+        fc.append(f"[pb_bg][pb_fg]overlay=x='-w+(w*min(t/{total_dur:.3f},1))':y=0:shortest=1[pb_bar]")
+        fc.append("[v_badged][pb_bar]overlay=x=56:y=1620:shortest=1,format=yuv420p[vout]")
+
+        # Feature 3 & 4 (Audio): Dynamic Horror -> Comedy Mood-Flip at twist_ts + 0.30s mute beats + Twist SFX
+        punchline_beats = compute_punchline_mute_beats(
+            scene_specs, total_dur, xfade_d=xfade_d, explicit_beat=explicit_punchline_beat, twist_ts=twist_ts
+        )
+        horror_beats = [b for b in punchline_beats if b <= twist_ts + 0.02]
+        horror_duck = build_ambient_duck_filter(horror_beats, mute_sec=0.30, base_vol="-18dB")
+        comedy_dur = max(0.5, total_dur - twist_ts + 0.25)
+        twist_ms = int(round(twist_ts * 1000))
+
         fc.append(
             f"[{vo_idx}:a]loudnorm=I=-14:TP=-2:LRA=8,volume=-6dB[va];"
-            f"[{amb_idx}:a]{amb_filter}[aa];"
-            f"[{sfx_idx}:a]volume=-9dB[sa];"
-            f"[va][aa][sa]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.92:attack=5:release=50[aout]"
+            f"[{horror_idx}:a]aresample={AUDIO_SR},aformat=channel_layouts=mono,atrim=0:{twist_ts:.3f},asetpts=PTS-STARTPTS,{horror_duck}[m_hor];"
+            f"[{comedy_idx}:a]aresample={AUDIO_SR},aformat=channel_layouts=mono,atrim=0:{comedy_dur:.3f},asetpts=PTS-STARTPTS,volume=-17dB[m_com];"
+            f"[m_hor][m_com]concat=n=2:v=0:a=1[aa];"
+            f"[{sfx_idx}:a]aresample={AUDIO_SR},aformat=channel_layouts=mono,volume=-9dB[sa];"
+            f"[{twist_sfx_idx}:a]aresample={AUDIO_SR},aformat=channel_layouts=mono,adelay={twist_ms}:all=1,volume=-7dB[tsa];"
+            f"[va][aa][sa][tsa]amix=inputs=4:duration=first:normalize=0,alimiter=limit=0.92:attack=5:release=50[aout]"
         )
 
         subprocess.run([
@@ -1250,6 +1479,12 @@ def compose_cinematic_video(
             "-movflags", "+faststart",
             str(out_mp4),
         ], check=True)
+    return {
+        "cover_scene_index": cover_idx_scene,
+        "twist_timestamp_sec": twist_ts,
+        "twist_focus_xy": [fx, fy],
+        "part_badge": part_badge_label,
+    }
 
 
 # ---------- 7. Strict Local Validation (ffprobe + zero dead air + visual glitch/freeze check) ----------
@@ -1319,9 +1554,22 @@ def validate_video(mp4_path: Path) -> tuple[bool, list[str], dict]:
 
 def render_short_with_retries(part_spec: dict, out_mp4: Path, max_retries: int = 3, contact_sheet: Path = None) -> dict:
     """Render one Short end-to-end and automatically retry up to max_retries if validation fails."""
+    # Select verified CC0 mood-flipping & twist SFX tracks from assets/audio/royalty_free/{horror,comedy,sfx}/
+    track_seed = abs(hash(part_spec.get("title", out_mp4.name)))
+    horror_track = pick_verified_royalty_free_track("horror", seed=track_seed, preferred=part_spec.get("horror_track"))
+    comedy_track = pick_verified_royalty_free_track("comedy", seed=track_seed, preferred=part_spec.get("comedy_track"))
+    twist_sfx_track = pick_verified_royalty_free_track("sfx", seed=track_seed, preferred=part_spec.get("twist_sfx", "record_scratch"))
+
+    resolved_audio_sources = list(part_spec.get("audio_sources", []))
+    for fp in (horror_track, comedy_track, twist_sfx_track):
+        rel = str(fp.resolve().relative_to(ROOT))
+        if rel not in resolved_audio_sources:
+            resolved_audio_sources.append(rel)
+    if "procedural://sfx_scene_impacts" not in resolved_audio_sources:
+        resolved_audio_sources.append("procedural://sfx_scene_impacts")
+
     # Mandatory Monetization Guardrail 1: Copyright-Safe Audio Check (aborts immediately on unverified source)
-    audio_sources = part_spec.get("audio_sources", ["procedural://ambient_horror_bed", "procedural://sfx_scene_impacts"])
-    audio_ok, audio_errs = validate_audio_sources(audio_sources)
+    audio_ok, audio_errs = validate_audio_sources(resolved_audio_sources)
     if not audio_ok:
         raise RuntimeError(f"COPYRIGHT-SAFE AUDIO GUARDRAIL ABORT for {out_mp4.name}: {audio_errs}")
 
@@ -1344,10 +1592,16 @@ def render_short_with_retries(part_spec: dict, out_mp4: Path, max_retries: int =
     voice_cfg = part_spec.get("voice", {})
     comment_trigger = part_spec.get("comment_trigger", "")
     explicit_punchline_beat = part_spec.get("punchline_beat_sec")
+    explicit_twist_ts = part_spec.get("twist_timestamp_sec")
+    twist_focus = part_spec.get("twist_focus")
+
+    part_num = int(part_spec.get("part", 1))
+    total_parts = int(part_spec.get("total_parts", 8))
+    part_badge_label = str(part_spec.get("part_badge", f"PART {part_num}/{total_parts}")).upper()
 
     for attempt in range(1, max_retries + 1):
         t0 = time.time()
-        print(f"=== Rendering {out_mp4.name} (attempt {attempt}/{max_retries}, {word_count} words, {len(scenes)} scenes, cast={recurring_ids}) ===", flush=True)
+        print(f"=== Rendering {out_mp4.name} ({part_badge_label}, attempt {attempt}/{max_retries}, {word_count} words, {len(scenes)} scenes, cast={recurring_ids}) ===", flush=True)
         with tempfile.TemporaryDirectory(prefix="short_build_") as td:
             wdir = Path(td)
             # 1. Scene Plates (with characters.json seeds + hidden visual easter egg)
@@ -1370,17 +1624,21 @@ def render_short_with_retries(part_spec: dict, out_mp4: Path, max_retries: int =
             ass_path = wdir / "captions.ass"
             write_word_by_word_ass(words, ass_path, comment_trigger=comment_trigger, total_dur=total_dur)
 
-            # 4. Copyright-Safe Procedural Ambient Horror Bed + Beat-Synced SFX
+            # 4. Copyright-Safe Procedural Scene-Cut SFX (music uses verified horror/ -> comedy/ mood-flip!)
             seg_len = total_dur / len(scenes)
             cut_meta = [{"start": i * seg_len, "mood": sc.get("mood", "horror"), "transition": sc.get("transition", "fade")} for i, sc in enumerate(scenes)]
             amb_wav = wdir / "ambient.wav"
             sfx_wav = wdir / "sfx.wav"
             generate_ambient_and_sfx(total_dur, cut_meta, amb_wav, sfx_wav)
 
-            # 5. Compose 1080x1920 @ 30fps, 8-12 Mbps H.264 + AAC (3s pattern interrupts, 0.3s punchline music mute, seamless loop)
-            compose_cinematic_video(
-                scene_pngs, scenes, vo_wav, amb_wav, sfx_wav, ass_path, total_dur, out_mp4,
+            # 5. Compose 1080x1920 @ 30fps, 8-12 Mbps H.264 + AAC with PART X/8 badge, progress bar, Frame-1 cover, mood-flip & 0.8s twist freeze-zoom
+            compose_meta = compose_cinematic_video(
+                scene_pngs, scenes, vo_wav, horror_track, comedy_track, sfx_wav, twist_sfx_track,
+                ass_path, total_dur, out_mp4,
+                part_badge_label=part_badge_label,
                 explicit_punchline_beat=explicit_punchline_beat,
+                explicit_twist_ts=explicit_twist_ts,
+                twist_focus=twist_focus,
             )
 
         # 6. Strict Local Validation
@@ -1389,7 +1647,8 @@ def render_short_with_retries(part_spec: dict, out_mp4: Path, max_retries: int =
         metrics["word_count"] = word_count
         metrics["recurring_cast"] = recurring_ids
         metrics["hidden_easter_egg"] = chosen_easter_egg
-        metrics["audio_sources"] = audio_sources
+        metrics["audio_sources"] = resolved_audio_sources
+        metrics.update(compose_meta)
         metrics["render_sec"] = round(time.time() - t0, 1)
         if ok:
             print(f"  VALID_OK {out_mp4.name}: {metrics}", flush=True)
@@ -1409,13 +1668,21 @@ def render_short_with_retries(part_spec: dict, out_mp4: Path, max_retries: int =
 
 def smoke_test_spec():
     return {
-        "title": "Never Work the 3 AM Roblox Pizza Shift! #Shorts",
+        "part": 3,
+        "total_parts": 8,
+        "title": "Never Work the 3 AM Roblox Pizza Shift! (Part 3/8) #Shorts",
         "description": "Bloop thought the midnight Roblox pizza shift was easy money until Mort the ghost clocked in and the oven started laughing. Would you open the freezer door or log off? #RobloxHorror #RobloxStories #Shorts",
         "hook_style": "mid_action_panic",
         "hook_keyword": "pizza shift",
         "comment_trigger": "Would you open the freezer or log off?",
         "recurring_cast": ["Bloop", "Mort", "Inspector Brix"],
-        "audio_sources": ["procedural://ambient_horror_bed", "procedural://sfx_scene_impacts"],
+        "twist_sfx": "record_scratch.mp3",
+        "audio_sources": [
+            "assets/audio/royalty_free/horror/tense_sub_drone.mp3",
+            "assets/audio/royalty_free/comedy/goofy_pizzicato_bounce.mp3",
+            "assets/audio/royalty_free/sfx/record_scratch.mp3",
+            "procedural://sfx_scene_impacts",
+        ],
         "voice": {"openai_voice": "onyx", "kokoro_voice": "am_michael:0.55,am_onyx:0.45", "speed": 1.08},
         "lines": [
             "[panicked] you never work a midnight Roblox pizza shift alone!",
@@ -1429,8 +1696,8 @@ def smoke_test_spec():
             {"mood": "horror", "motion": "handheld_horror", "pattern_interrupt": "red_flash", "transition": "glitch", "characters": ["Bloop", "Mort"], "show_monster": True, "expression": "terror", "pose": "panic", "background_easter_egg": "a tiny shadowy monster casually holding a slice of pepperoni pizza in the far background", "visual_prompt": "Mort the sarcastic purple ghost checking his watch while a towering shadow looms behind the oven", "expression_prompt": "extreme terror on Bloop, half-lidded unimpressed boredom on Mort", "setting_prompt": "volumetric dark fog kitchen with purple and crimson supernatural rim light"},
             {"mood": "comedy", "motion": "pan_right", "pattern_interrupt": "freeze_frame", "transition": "fade", "characters": ["Bloop"], "expression": "goofy", "pose": "slip", "visual_prompt": "hilarious mid-air Roblox physics fail slipping on spilled ranch sauce straight into the walk-in freezer", "expression_prompt": "unhinged goofy grin, crossed eyes, tongue sticking out mid-slip", "setting_prompt": "warm flickering pizzeria counter with chaotic comic motion"},
             {"mood": "suspense", "motion": "handheld_horror", "pattern_interrupt": "camera_shake", "transition": "glitch", "characters": ["Inspector Brix", "Bloop"], "show_monster": True, "monster_x": 0.65, "expression": "terror", "pose": "point", "visual_prompt": "Inspector Brix dramatically kicking the kitchen door open with his glowing magnifying glass as lights explode", "expression_prompt": "intense melodramatic detective glare on Brix, pure panic on Bloop", "setting_prompt": "pitch black pizzeria hallway with flying sparks and swirling mist"},
-            {"mood": "horror", "motion": "zoom_in", "pattern_interrupt": "red_flash", "transition": "glitch", "characters": ["Bloop", "Mort"], "show_monster": True, "monster_x": 0.56, "monster_scale": 1.35, "expression": "panic", "pose": "panic", "visual_prompt": "giant grinning shadow monster lunging claws-first toward camera while Mort deadpans beside it", "expression_prompt": "extreme terror, arms flailing wildly", "setting_prompt": "intense crimson supernatural glow through dense fog"},
-            {"mood": "climax", "motion": "zoom_out", "pattern_interrupt": "punch_zoom", "transition": "fade", "characters": ["Bloop", "Inspector Brix"], "show_monster": True, "monster_x": 0.66, "expression": "goofy", "pose": "hero", "visual_prompt": "Bloop jamming a bright orange traffic cone onto the giant shadow monster's head in a chaotic cliffhanger", "expression_prompt": "chaotic panicked grin, eyes wide", "setting_prompt": "golden-red dramatic backlight through dusty volumetric haze"},
+            {"mood": "horror", "motion": "zoom_in", "pattern_interrupt": "red_flash", "transition": "glitch", "is_cover_shot": True, "characters": ["Bloop", "Mort"], "show_monster": True, "monster_x": 0.56, "monster_scale": 1.35, "expression": "panic", "pose": "panic", "visual_prompt": "giant grinning shadow monster lunging claws-first toward camera while Mort deadpans beside it", "expression_prompt": "extreme terror, arms flailing wildly", "setting_prompt": "intense crimson supernatural glow through dense fog"},
+            {"mood": "climax", "motion": "zoom_out", "pattern_interrupt": "punch_zoom", "transition": "fade", "is_twist": True, "characters": ["Bloop", "Inspector Brix"], "show_monster": True, "monster_x": 0.66, "expression": "goofy", "pose": "hero", "visual_prompt": "Bloop jamming a bright orange traffic cone onto the giant shadow monster's head in a chaotic cliffhanger", "expression_prompt": "chaotic panicked grin, eyes wide", "setting_prompt": "golden-red dramatic backlight through dusty volumetric haze"},
         ],
     }
 
